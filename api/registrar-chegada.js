@@ -1,4 +1,5 @@
 const { sql, garantirTabelas } = require("../lib/db");
+const { normalizarSJ, validarFormatoSJ } = require("../lib/validation");
 
 function norm(v) {
   return String(v || "").trim().toUpperCase();
@@ -37,11 +38,11 @@ module.exports = async (req, res) => {
     tempoFormatado,
   } = req.body ?? {};
 
-  const sjNorm = norm(sj);
+  const sjNorm = normalizarSJ(sj);
   const containerNorm = norm(container);
   const cteNorm = norm(cte);
 
-  if (!sjNorm || !containerNorm || !cteNorm || !doca || !horaInicio || !horaFinal || !norm(responsavel)) {
+  if (!validarFormatoSJ(sjNorm) || !containerNorm || !cteNorm || !doca || !horaInicio || !horaFinal || !norm(responsavel)) {
     return res.status(400).json({
       error:
         "Campos obrigatórios: sj, container, cte, doca, horaInicio, horaFinal, responsavel",
@@ -73,7 +74,9 @@ module.exports = async (req, res) => {
     `;
 
     if (historicoExistente.length) {
-      return res.status(409).json({ error: "Container já registrado no histórico para este lote." });
+      return res.status(409).json({
+        error: "Este container já está cadastrado para este mesmo processo SJ/ZJ!",
+      });
     }
 
     const hoje = new Date().toISOString().split("T")[0];

@@ -1,6 +1,12 @@
 const bcrypt = require("bcryptjs");
 const { sql, garantirTabelas } = require("../../lib/db");
 const { getCurrentUser } = require("../../lib/auth");
+const { encryptPassword } = require("../../lib/passwordVault");
+
+function isIsabelaRocha(me) {
+  return Number(me?.id) === 1 &&
+    String(me?.username || '').trim().toLowerCase() === 'isabelarocha';
+}
 
 module.exports = async (req, res) => {
   try {
@@ -23,13 +29,19 @@ module.exports = async (req, res) => {
       return res.status(405).json({ error: "Method not allowed" });
     }
 
-    const { targetUserId, currentPassword, newPassword } = req.body ?? {};
+    const { targetUserId, currentPassword, newPassword, invalidateSessions } = req.body ?? {};
     const alvoId = targetUserId ? Number(targetUserId) : me.id;
 
     if (!newPassword || String(newPassword).length < 6) {
       return res
         .status(400)
         .json({ error: "A nova senha deve conter ao menos 6 caracteres." });
+    }
+
+    if (alvoId === 1 && !isIsabelaRocha(me)) {
+      return res.status(403).json({
+        error: "Somente IsabelaRocha pode alterar a senha do usuário ID 1.",
+      });
     }
 
     if (meRole !== "ADMIN" && alvoId !== me.id) {
@@ -39,7 +51,7 @@ module.exports = async (req, res) => {
     }
 
     try {
-      const rows = await sql`SELECT id, password_hash FROM users WHERE id = ${alvoId} LIMIT 1`;
+      const rows = await sql`SELECT id, password_hash, versao_sessao FROM users WHERE id = ${alvoId} LIMIT 1`;
       if (!rows.length) {
         return res.status(404).json({ error: "Usuário não encontrado." });
       }
@@ -55,9 +67,33 @@ module.exports = async (req, res) => {
       }
 
       const hash = await bcrypt.hash(newPassword, 10);
-      await sql`UPDATE users SET password_hash = ${hash}, updated_at = NOW() WHERE id = ${alvoId}`;
+      const encryptedPassword = encryptPassword(newPassword);
+      let updated;
+      if (invalidateSessions) {
+        updated = await sql`
+          UPDATE users
+          SET password_hash = ${hash},
+              password_encrypted = ${encryptedPassword},
+              versao_sessao = COALESCE(versao_sessao, 1) + 1,
+              updated_at = NOW()
+          WHERE id = ${alvoId}
+          RETURNING versao_sessao
+        `;
+      } else {
+        updated = await sql`
+          UPDATE users
+          SET password_hash = ${hash},
+              password_encrypted = ${encryptedPassword},
+              updated_at = NOW()
+          WHERE id = ${alvoId}
+          RETURNING versao_sessao
+        `;
+      }
 
-      return res.json({ ok: true });
+      return res.json({
+        ok: true,
+        sessionVersion: updated[0]?.versao_sessao ?? rows[0].versao_sessao,
+      });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -69,6 +105,12 @@ module.exports = async (req, res) => {
   }
 
   if (req.method === "PUT") {
+    if (id === 1) {
+      return res.status(403).json({
+        error: "O usuário ID 1 não pode ser modificado por esta rota.",
+      });
+    }
+
     const { username, password, role, is_active } = req.body ?? {};
     const normalizedRole = String(role || '').trim().toUpperCase();
 
@@ -82,7 +124,7 @@ module.exports = async (req, res) => {
     if (typeof is_active !== "undefined") updates.push(sql`is_active = ${is_active}`);
 
     if (normalizedRole) {
-      const validRoles = ["ADMIN", "OPERADOR", "IMPORTACAO", "VISUALIZADOR"];
+      const validRoles = ["ADMIN", "SUPERVISOR", "OPERADOR 2", "OPERADOR", "IMPORTACAO", "CADASTRO_NIL", "VISUALIZADOR"];
       if (!validRoles.includes(normalizedRole)) {
         return res.status(400).json({ error: "Role inválida." });
       }
@@ -91,7 +133,9 @@ module.exports = async (req, res) => {
 
     if (password) {
       const hash = await bcrypt.hash(password, 10);
+      const encryptedPassword = encryptPassword(password);
       updates.push(sql`password_hash = ${hash}`);
+      updates.push(sql`password_encrypted = ${encryptedPassword}`);
     }
 
     try {
@@ -118,6 +162,12 @@ module.exports = async (req, res) => {
   }
 
   if (req.method === "DELETE") {
+    if (id === 1) {
+      return res.status(403).json({
+        error: "O usuário ID 1 não pode ser excluído.",
+      });
+    }
+
     try {
       await sql`DELETE FROM users WHERE id = ${id}`;
       return res.json({ ok: true });

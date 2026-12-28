@@ -34,7 +34,7 @@ module.exports = async (req, res) => {
     const decoded = jwt.verify(token, JWT_SECRET);
 
     const rows =
-      await sql`SELECT id, username, role, is_active FROM users WHERE id = ${decoded.sub} LIMIT 1`;
+      await sql`SELECT id, username, role, is_active, versao_sessao FROM users WHERE id = ${decoded.sub} LIMIT 1`;
 
     if (!rows.length) {
       return res.status(404).json({ error: "Usuário não encontrado." });
@@ -46,10 +46,15 @@ module.exports = async (req, res) => {
       return res.status(403).json({ error: "Usuário inativo." });
     }
 
+    if (Number(decoded.sessionVersion) !== Number(user.versao_sessao)) {
+      return res.status(401).json({ error: "Sessão encerrada." });
+    }
+
     return res.json({
       id: user.id,
       username: user.username,
       role: String(user.role || '').trim().toUpperCase(),
+      sessionVersion: user.versao_sessao,
     });
   } catch (err) {
     return res.status(401).json({ error: "Token inválido ou expirado." });

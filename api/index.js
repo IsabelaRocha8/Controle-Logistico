@@ -3,10 +3,24 @@ const cors = require("cors");
 require("dotenv").config();
 
 const { sql, dbConfig, garantirTabelas } = require("../lib/db");
+const { normalizarSJ, validarFormatoSJ } = require("../lib/validation");
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+const normalizarContainer = (valor) => {
+  return String(valor ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00A0]/g, "")
+    .replace(/\s+/g, "")
+    .trim()
+    .toUpperCase();
+};
+
+function erroDuplicado(err) {
+  return err?.code === "23505" || err?.cause?.code === "23505";
+}
 
 // Healthcheck (usado em dev local; na Vercel use /api/health.js)
 app.get("/api/health", async (req, res) => {
@@ -63,9 +77,25 @@ app.post("/api/historico", async (req, res) => {
       tempoFormatado,
     } = req.body ?? {};
 
-    if (!sj || !container || !cte || !doca) {
+    const sjNorm = normalizarSJ(sj);
+    const containerNorm = normalizarContainer(container);
+
+    if (!validarFormatoSJ(sjNorm) || !containerNorm || !cte || !doca) {
       return res.status(400).json({
         error: "Campos obrigatórios: sj, container, cte, doca",
+      });
+    }
+
+    const existentes = await sql`
+      SELECT id
+      FROM historico
+      WHERE sj = ${sjNorm} AND container = ${containerNorm}
+      LIMIT 1
+    `;
+
+    if (existentes.length) {
+      return res.status(409).json({
+        error: "Este container já está cadastrado para este mesmo processo SJ/ZJ!",
       });
     }
 
@@ -77,7 +107,7 @@ app.post("/api/historico", async (req, res) => {
         tempoMinutos, tempoFormatado
       )
       VALUES (
-        ${sj}, ${container}, ${cte}, ${doca},
+        ${sjNorm}, ${containerNorm}, ${cte}, ${doca},
         ${horaInicio ?? null}, ${horaFinal ?? null}, ${responsavel ?? null},
         ${transportadora ?? null}, ${modalidade ?? null}, ${dataRegistro ?? null},
         ${Number.isFinite(tempoMinutos) ? tempoMinutos : null},
@@ -88,6 +118,11 @@ app.post("/api/historico", async (req, res) => {
 
     res.json({ id: result[0].id });
   } catch (err) {
+    if (erroDuplicado(err)) {
+      return res.status(409).json({
+        error: "Este container jÃ¡ estÃ¡ cadastrado para este mesmo processo SJ/ZJ!",
+      });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -137,9 +172,25 @@ app.post("/api/previsoes", async (req, res) => {
       dataChegada,
     } = req.body ?? {};
 
-    if (!status || !sj || !container) {
+    const sjNorm = normalizarSJ(sj);
+    const containerNorm = normalizarContainer(container);
+
+    if (!status || !validarFormatoSJ(sjNorm) || !containerNorm) {
       return res.status(400).json({
         error: "Campos obrigatórios: status, sj, container",
+      });
+    }
+
+    const existentes = await sql`
+      SELECT id
+      FROM previsoesChegada
+      WHERE sj = ${sjNorm} AND container = ${containerNorm}
+      LIMIT 1
+    `;
+
+    if (existentes.length) {
+      return res.status(409).json({
+        error: "Este container já está cadastrado para este mesmo processo SJ/ZJ!",
       });
     }
 
@@ -150,7 +201,7 @@ app.post("/api/previsoes", async (req, res) => {
         modalImportacao, dataChegada
       )
       VALUES (
-        ${status}, ${sj}, ${conteudo ?? null}, ${container},
+        ${status}, ${sjNorm}, ${conteudo ?? null}, ${containerNorm},
         ${dataPrevisao ?? null}, ${transportadora ?? null}, ${usuario ?? null},
         ${modalImportacao ?? null}, ${dataChegada ?? null}
       )
@@ -159,6 +210,11 @@ app.post("/api/previsoes", async (req, res) => {
 
     res.json({ id: result[0].id });
   } catch (err) {
+    if (erroDuplicado(err)) {
+      return res.status(409).json({
+        error: "Este container jÃ¡ estÃ¡ cadastrado para este mesmo processo SJ/ZJ!",
+      });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -185,11 +241,11 @@ app.post("/api/registrar-chegada", async (req, res) => {
       tempoFormatado,
     } = req.body ?? {};
 
-    const sjNorm = norm(sj);
-    const containerNorm = norm(container);
+    const sjNorm = normalizarSJ(sj);
+    const containerNorm = normalizarContainer(container);
     const cteNorm = norm(cte);
 
-    if (!sjNorm || !containerNorm || !cteNorm || !doca || !horaInicio || !horaFinal || !norm(responsavel)) {
+    if (!validarFormatoSJ(sjNorm) || !containerNorm || !cteNorm || !doca || !horaInicio || !horaFinal || !norm(responsavel)) {
       return res.status(400).json({
         error:
           "Campos obrigatórios: sj, container, cte, doca, horaInicio, horaFinal, responsavel",
@@ -220,7 +276,9 @@ app.post("/api/registrar-chegada", async (req, res) => {
     `;
 
     if (historicoExistente.length) {
-      return res.status(409).json({ error: "Container já registrado no histórico para este lote." });
+      return res.status(409).json({
+        error: "Este container já está cadastrado para este mesmo processo SJ/ZJ!",
+      });
     }
 
     const hoje = new Date().toISOString().split("T")[0];

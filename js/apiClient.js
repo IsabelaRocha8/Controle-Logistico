@@ -103,6 +103,39 @@ const apiClient = {
       method: "POST",
     });
   },
+  heartbeatSession(token, payload) {
+    return apiRequest("/sessoes-ativas", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  },
+  listActiveSessions(token) {
+    return apiRequest("/sessoes-ativas", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  },
+  removeActiveSession(token, deviceId) {
+    return apiRequest(`/sessoes-ativas?device_id=${encodeURIComponent(deviceId)}`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  },
+  disconnectSession(token, deviceId) {
+    return apiRequest(`/sessoes-ativas?device_id=${encodeURIComponent(deviceId)}&disconnect=true`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  },
   // Users (admin)
   listUsers(token) {
     return apiRequest("/users", {

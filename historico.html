@@ -24,10 +24,6 @@
                     <i class="fas fa-ship"></i>
                     <span>Cadastro Marítimo</span>
                 </a>
-                <a href="cadastro-aereo.html" class="menu-link">
-                    <i class="fas fa-plane"></i>
-                    <span>Cadastro Aéreo</span>
-                </a>
                 <a href="historico.html" class="menu-link active">
                     <i class="fas fa-history"></i>
                     <span>Histórico</span>
@@ -35,14 +31,6 @@
                 <a href="previsao.html" class="menu-link">
                     <i class="fas fa-calendar-alt"></i>
                     <span>Previsão de Chegada</span>
-                </a>
-                <a href="nil.html" class="menu-link">
-                    <i class="fas fa-file-alt"></i>
-                    <span>Emitir NIL</span>
-                </a>
-                <a href="historicoNIL.html" class="menu-link">
-                    <i class="fas fa-print"></i>
-                    <span>Histórico NIL</span>
                 </a>
             </nav>
         </aside>
@@ -69,27 +57,6 @@
             <div class="dashboard-content">
                 <!-- Filtros -->
                 <div class="filters-container">
-                    <div class="filter-group">
-                        <label for="filtroDataInicio">Data Início</label>
-                        <input type="date" id="filtroDataInicio">
-                    </div>
-                    <div class="filter-group">
-                        <label for="filtroDataFim">Data Fim</label>
-                        <input type="date" id="filtroDataFim">
-                    </div>
-                    <div class="filter-group">
-                        <label for="filtroDoca">Doca</label>
-                        <select id="filtroDoca">
-                            <option value="">Todas</option>
-                            <option value="1">Doca 1</option>
-                            <option value="2">Doca 2</option>
-                            <option value="3">Doca 3</option>
-                        </select>
-                    </div>
-                    <div class="filter-group">
-                        <label for="filtroCliente">Responsável</label>
-                        <input type="text" id="filtroCliente" placeholder="Digite o responsável">
-                    </div>
                     <div class="filter-group">
                         <label for="filtroSJHistorico">SJ</label>
                         <input type="text" id="filtroSJHistorico" placeholder="Buscar SJ" style="text-transform: uppercase;">
@@ -168,7 +135,10 @@
                 <form id="formEdicao" style="display: flex; flex-direction: column; gap: 15px;">
                     <div>
                         <label for="editSJ">SJ</label>
-                        <input type="text" id="editSJ" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                        <input type="text" id="editSJ" required maxlength="9"
+                            pattern="[A-Z]{2}[0-9]{4}/[0-9]{2}"
+                            style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; text-transform: uppercase;">
+                        <small class="field-hint">Deve iniciar com 2 letras e conter 9 caracteres (ex: SJ1441/26)</small>
                     </div>
                     <div>
                         <label for="editContainer">Container</label>

@@ -21,10 +21,6 @@
                     <i class="fas fa-chart-pie"></i>
                     <span>Dashboard</span>
                 </a>
-                <a href="etiquetas.html" class="menu-link">
-                    <i class="fas fa-tags"></i>
-                    <span>Etiquetas</span>
-                </a>
             </nav>
         </aside>
 
@@ -92,29 +88,6 @@
         </main>
     </div>
     
-    <!-- Modal Imprimir Etiqueta -->
-    <div id="modalImprimirEtiqueta" class="modal">
-        <div class="modal-content">
-            <h2>Imprimir Etiqueta</h2>
-            <p>SJ: <strong id="modalEtiquetaSJ"></strong></p>
-            <p>Conteúdo: <strong id="modalEtiquetaConteudo"></strong></p>
-            
-            <div class="form-group" style="margin-top: 20px;">
-                <label for="quantidadeEtiquetas">QUANTIDADE DE ETIQUETAS *</label>
-                <input type="number" id="quantidadeEtiquetas" min="1" value="1" required style="width: 100%;">
-            </div>
-            
-            <div id="mensagemErroEtiqueta" class="error-message"></div>
-            
-            <div class="modal-actions">
-                <button class="btn btn-secondary" onclick="fecharModalEtiqueta()">Cancelar</button>
-                <button class="btn btn-primary" onclick="confirmarImpressaoEtiqueta()">
-                    <i class="fas fa-print"></i> Imprimir
-                </button>
-            </div>
-        </div>
-    </div>
-
     <!-- Modal Registrar Chegada -->
     <div id="modalRegistrarChegada" class="modal">
         <div class="modal-content">

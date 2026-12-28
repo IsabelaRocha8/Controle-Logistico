@@ -17,7 +17,7 @@ function buscarSJ() {
     }
     
     // Buscar no histórico
-    const historico = JSON.parse(localStorage.getItem('historico')) || [];
+    const historico = window.DB?.obter('historico') || [];
     
     // ALTERAÇÃO: Usar .filter() para pegar TODOS os registros com essa SJ
     const registros = historico.filter(item => item.sj === sj);
@@ -39,7 +39,7 @@ function buscarSJ() {
     const registroBase = registros[0];
     
     // Preencher formulário com os dados base
-    preencherFormulario(registroBase);
+    preencherFormulario(registroBase, registros);
     
     // Preencher a tabela de descarregamento com todos os registros
     preencherTabelaDescarregamento(registros);
@@ -53,10 +53,24 @@ function buscarSJ() {
     renderizarHistoricoImpressao();
 }
 // ================= PREENCHER FORMULÁRIO =================
-function preencherFormulario(registro) {
+function preencherFormulario(registro, registros = [registro]) {
     document.getElementById('processoSJ').value = registro.sj;
-    // Mantém os dados gerais apenas
-    document.getElementById('responsaveisDescarregamento').value = registro.responsavel;
+    const transportadoras = [...new Map(
+        registros
+            .map(item => String(item.transportadora || '').trim())
+            .filter(Boolean)
+            .map(nome => [nome.toLocaleUpperCase('pt-BR'), nome])
+    ).values()];
+    document.getElementById('transportadora').value = transportadoras.join(', ');
+
+    const responsaveis = [...new Map(
+        registros
+            .flatMap(item => String(item.responsavel || '').split(/[;,]/))
+            .map(nome => nome.trim())
+            .filter(Boolean)
+            .map(nome => [nome.toLocaleUpperCase('pt-BR'), nome])
+    ).values()];
+    document.getElementById('responsaveisDescarregamento').value = responsaveis.join(', ');
     
     // Data do primeiro lançamento
     const dataRegistro = new Date(registro.dataRegistro);
@@ -65,12 +79,40 @@ function preencherFormulario(registro) {
     const horaFinal = registro.horaFinal;
     document.getElementById('dataPrimeiroLancamento').value = `${dataFormatada} (${horaInicio} - ${horaFinal})`;
     
-    // Data de conferência (hoje)
-    const hoje = new Date().toISOString().split('T')[0];
-    document.getElementById('dataConferencia').value = hoje;
+    const primeiraDataRegistro = registros
+        .map(item => obterDataRegistroISO(item.dataRegistro))
+        .filter(Boolean)
+        .sort()[0] || '';
+    document.getElementById('dataConferencia').value = primeiraDataRegistro;
     
     // Adicionar conversão automática para maiúsculo nos campos editáveis
     adicionarConversaoMaiusculoNIL();
+}
+
+function obterDataRegistroISO(valor) {
+    const texto = String(valor || '').trim();
+    if (!texto) return null;
+
+    const validarData = (ano, mes, dia) => {
+        const data = new Date(Date.UTC(ano, mes - 1, dia));
+        if (data.getUTCFullYear() !== ano || data.getUTCMonth() !== mes - 1 || data.getUTCDate() !== dia) {
+            return null;
+        }
+        return `${String(ano).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+    };
+
+    const dataISO = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (dataISO) {
+        return validarData(Number(dataISO[1]), Number(dataISO[2]), Number(dataISO[3]));
+    }
+
+    const dataBR = texto.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (dataBR) {
+        return validarData(Number(dataBR[3]), Number(dataBR[2]), Number(dataBR[1]));
+    }
+
+    const data = new Date(texto);
+    return Number.isNaN(data.getTime()) ? null : data.toISOString().slice(0, 10);
 }
 
 // ================= PREENCHER TABELA DESCARREGAMENTO =================
@@ -93,8 +135,6 @@ function preencherTabelaDescarregamento(registros) {
         return;
     }
     
-    // Obter todas as linhas da tabela
-    const todasAsLinhas = tabelaDescarregamento.querySelectorAll('tbody tr, tr:not(:first-child):not(:nth-child(2))');
     const linhas = Array.from(tabelaDescarregamento.querySelectorAll('tr'));
     
     // Encontrar o índice da linha de cabeçalho (contém "Nº CONTAINER")
@@ -111,32 +151,34 @@ function preencherTabelaDescarregamento(registros) {
         return;
     }
     
-    // Limpar os campos de entrada existentes (mantendo a estrutura)
-    for (let i = indiceLinhaHeader + 1; i < linhas.length; i++) {
-        const inputs = linhas[i].querySelectorAll('input:not([readonly])');
-        inputs.forEach(input => {
-            input.value = '';
-        });
+    const linhaModelo = linhas[indiceLinhaHeader + 1];
+    if (!linhaModelo) {
+        console.error('Linha modelo da tabela de descarregamento não encontrada');
+        return;
     }
-    
-    // Preencher com os dados dos registros
-    registros.forEach((registro, index) => {
-        const linhaIndex = indiceLinhaHeader + 1 + index;
-        if (linhaIndex < linhas.length) {
-            const linha = linhas[linhaIndex];
-            const inputs = linha.querySelectorAll('input');
-            
-            // Estrutura esperada: container, cte, qtdeCaixa, horaInicio, horaFinal, conferencia
-            // Os campos readonly (container, cte, horaInicio, horaFinal) estão desabilitados
-            if (inputs.length >= 6) {
-                inputs[0].value = registro.container || ''; // Nº CONTAINER (readonly)
-                inputs[1].value = registro.cte || '';         // Nº CT-E (readonly)
-                inputs[2].value = '';                         // QTDE. CAIXA (editável)
-                inputs[3].value = registro.horaInicio || '';  // HORA INÍCIO (readonly)
-                inputs[4].value = registro.horaFinal || '';   // HORA FINAL (readonly)
-                // inputs[5] - CONFERÊNCIA (editável) - deixar em branco
-            }
+
+    const indiceQuantidadeCaixa = Array.from(linhas[indiceLinhaHeader].cells)
+        .findIndex(celula => celula.textContent.includes('QTDE. CAIXA'));
+    if (indiceQuantidadeCaixa !== -1) {
+        linhas[indiceLinhaHeader].deleteCell(indiceQuantidadeCaixa);
+        linhas[indiceLinhaHeader - 1].cells[0].colSpan -= 1;
+        for (let i = indiceLinhaHeader + 1; i < linhas.length; i++) {
+            linhas[i].deleteCell(indiceQuantidadeCaixa);
         }
+    }
+
+    const linhaModeloSemQuantidade = linhaModelo.cloneNode(true);
+    linhas.slice(indiceLinhaHeader + 1).forEach(linha => linha.remove());
+
+    registros.forEach((registro, index) => {
+        const linha = linhaModeloSemQuantidade.cloneNode(true);
+        linha.cells[0].textContent = String(index + 1);
+        linha.cells[1].querySelector('input').value = registro.container || '';
+        linha.cells[2].querySelector('input').value = registro.cte || '';
+        linha.cells[3].querySelector('input').value = registro.horaInicio || '';
+        linha.cells[4].querySelector('input').value = registro.horaFinal || '';
+        linha.cells[5].querySelector('input').value = '';
+        linhas[indiceLinhaHeader].parentElement.appendChild(linha);
     });
 }
 
@@ -218,7 +260,6 @@ function gerarNIL() {
         return;
     }
     
-    const nilsGerados = JSON.parse(localStorage.getItem('nilsGerados')) || [];
     const usuarioLogado = localStorage.getItem('usuarioLogado') || 'ADMIN';
 
     const nilData = {
@@ -229,7 +270,6 @@ function gerarNIL() {
         dataConferencia: dataConferencia,
         transportadora: formatarMaiusculo(document.getElementById('transportadora').value),
         produto: formatarMaiusculo(document.getElementById('produto').value),
-        qtdeCaixa: document.getElementById('qtdeCaixa').value,
         conferencia: formatarMaiusculo(document.getElementById('conferencia').value),
         codigoOcorrencia: formatarMaiusculo(document.getElementById('codigoOcorrencia').value),
         qtdFaturada: document.getElementById('qtdFaturada').value,
@@ -242,16 +282,6 @@ function gerarNIL() {
     };
     
     // Verificar se já existe
-    const indiceExistente = nilsGerados.findIndex(item => item.sj === sj);
-    
-    if (indiceExistente !== -1) {
-        nilsGerados[indiceExistente] = nilData;
-    } else {
-        nilsGerados.push(nilData);
-    }
-    
-    localStorage.setItem('nilsGerados', JSON.stringify(nilsGerados));
-
     if (window.DB && typeof DB.adicionarNil === "function") {
         DB.adicionarNil(nilData).catch(() => {
             console.error("Falha ao registrar NIL no banco (API /nils).");
@@ -312,7 +342,7 @@ function imprimirNIL() {
 }
 
 // ================= REGISTRAR IMPRESSÃO NIL =================
-function registrarImpressaoNIL(dados) {
+async function registrarImpressaoNIL(dados) {
     const usuarioLogado = localStorage.getItem('usuarioLogado') || 'ADMIN';
     const agora = new Date();
     
@@ -325,25 +355,32 @@ function registrarImpressaoNIL(dados) {
         timestamp: agora.toISOString()
     };
     
-    const historicoImpressao = JSON.parse(localStorage.getItem('historicoImpressaoNIL')) || [];
-    historicoImpressao.push(impressao);
-    localStorage.setItem('historicoImpressaoNIL', JSON.stringify(historicoImpressao));
-
     if (window.apiClient && typeof window.apiClient.createNilPrintHistory === 'function') {
-        window.apiClient.createNilPrintHistory({
+        await window.apiClient.createNilPrintHistory({
             numeroNIL: `NIL-${dados.sj}`,
             sj: dados.sj,
             container: dados.container,
             usuario: impressao.usuario,
             data: impressao.data,
             hora: impressao.hora,
-        }).catch(() => {});
+        });
     }
 }
 
 // ================= RENDERIZAR HISTÓRICO IMPRESSÃO =================
-function renderizarHistoricoImpressao() {
-    const historicoImpressao = JSON.parse(localStorage.getItem('historicoImpressaoNIL')) || [];
+async function renderizarHistoricoImpressao() {
+    let historicoImpressao = [];
+    if (window.apiClient?.getNilPrintHistory) {
+        const remoto = await window.apiClient.getNilPrintHistory();
+        historicoImpressao = remoto.map(item => ({
+            sj: item.referencia_sj,
+            container: item.referencia_container,
+            usuario: item.usuario,
+            data: item.data,
+            hora: item.hora,
+            timestamp: item.created_at || `${item.data}T${item.hora}`,
+        }));
+    }
     const historicoOrdenado = historicoImpressao.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     
     let historicoDiv = document.getElementById('historicoImpressaoDiv');

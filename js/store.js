@@ -1,14 +1,11 @@
+const memoryStore = new Map();
+
 function readLocal(key, fallback = []) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
+  return memoryStore.has(key) ? memoryStore.get(key) : fallback;
 }
 
 function writeLocal(key, value) {
-  localStorage.setItem(key, JSON.stringify(value));
+  memoryStore.set(key, value);
 }
 
 async function syncToLocal(fetchFn, storageKey) {
@@ -61,12 +58,30 @@ const DB = {
     } catch {}
 
     try {
-      await syncToLocal(window.apiClient.getPrevisoes, "previsoesChegada");
+      await this.sincronizarPrevisoesChegada();
     } catch {}
 
     try {
       await syncToLocal(window.apiClient.getNils, "nilsGerados");
     } catch {}
+  },
+
+  async sincronizarPrevisoesChegada() {
+    if (!window.apiClient?.getPrevisoes) {
+      return readLocal("previsoesChegada", []);
+    }
+
+    const rows = await window.apiClient.getPrevisoes();
+    const normalizados = Array.isArray(rows)
+      ? rows.map((row) => ({
+          ...row,
+          dataPrevisao: row.dataPrevisao ?? row.dataprevisao ?? row.data_previsao ?? row.data_previsao,
+          dataChegada: row.dataChegada ?? row.datachegada ?? row.data_chegada ?? null,
+        }))
+      : [];
+
+    writeLocal("previsoesChegada", normalizados);
+    return normalizados;
   },
 
   obter(key) {
@@ -118,6 +133,10 @@ const DB = {
     const historico = readLocal("historico", []);
     historico.unshift({ ...dados, id: r?.id });
     writeLocal("historico", historico);
+
+    try {
+      await this.sincronizarPrevisoesChegada();
+    } catch {}
 
     return r;
   },

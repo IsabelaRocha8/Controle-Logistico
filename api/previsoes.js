@@ -1,7 +1,21 @@
 const { sql, garantirTabelas } = require("../lib/db");
+const { normalizarSJ, validarFormatoSJ } = require("../lib/validation");
 
 function norm(v) {
   return String(v || "").trim().toUpperCase();
+}
+
+function normalizarContainer(valor) {
+  return String(valor ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00A0]/g, "")
+    .replace(/\s+/g, "")
+    .trim()
+    .toUpperCase();
+}
+
+function erroDuplicado(err) {
+  return err?.code === "23505" || err?.cause?.code === "23505";
 }
 
 module.exports = async (req, res) => {
@@ -42,10 +56,10 @@ module.exports = async (req, res) => {
     } = req.body ?? {};
 
     const statusNorm = norm(status);
-    const sjNorm = norm(sj);
-    const containerNorm = norm(container);
+    const sjNorm = normalizarSJ(sj);
+    const containerNorm = normalizarContainer(container);
 
-    if (!statusNorm || !sjNorm || !containerNorm) {
+    if (!statusNorm || !validarFormatoSJ(sjNorm) || !containerNorm) {
       return res.status(400).json({
         error: "Campos obrigatórios ausentes: status, sj e container.",
       });
@@ -64,14 +78,7 @@ module.exports = async (req, res) => {
 
       if (duplicadoNoMesmoLote) {
         return res.status(409).json({
-          error: "Container já registrado neste lote/SJ.",
-        });
-      }
-
-      const jaChegou = existentes.find((row) => norm(row.status) === "CHEGOU");
-      if (jaChegou && statusNorm === "CHEGOU") {
-        return res.status(409).json({
-          error: "A chegada deste container já foi registrada anteriormente.",
+          error: "Este container já está cadastrado para este mesmo processo SJ/ZJ!",
         });
       }
 
@@ -113,6 +120,11 @@ module.exports = async (req, res) => {
 
       return res.json({ id: result[0].id });
     } catch (err) {
+      if (erroDuplicado(err)) {
+        return res.status(409).json({
+          error: "Este container jÃ¡ estÃ¡ cadastrado para este mesmo processo SJ/ZJ!",
+        });
+      }
       console.error("Erro ao inserir previsão:", err);
       return res.status(500).json({ error: "Erro no banco de dados: " + err.message });
     }

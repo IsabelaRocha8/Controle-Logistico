@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const { sql, garantirTabelas } = require("../../lib/db");
 const { getCurrentUser } = require("../../lib/auth");
+const { encryptPassword, decryptPassword } = require("../../lib/passwordVault");
 
 module.exports = async (req, res) => {
   try {
@@ -18,8 +19,11 @@ module.exports = async (req, res) => {
   if (req.method === "GET") {
     try {
       const rows =
-        await sql`SELECT id, username, role, is_active, created_at, updated_at FROM users ORDER BY id ASC`;
-      return res.json(rows);
+        await sql`SELECT id, username, role, is_active, password_encrypted, created_at, updated_at FROM users ORDER BY id ASC`;
+      return res.json(rows.map(({ password_encrypted, ...user }) => ({
+        ...user,
+        password: password_encrypted ? decryptPassword(password_encrypted) : null,
+      })));
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -35,21 +39,22 @@ module.exports = async (req, res) => {
         .json({ error: "Campos obrigatórios: username, password, role." });
     }
 
-    const validRoles = ["ADMIN", "OPERADOR", "IMPORTACAO", "VISUALIZADOR"];
+    const validRoles = ["ADMIN", "SUPERVISOR", "OPERADOR 2", "OPERADOR", "IMPORTACAO", "CADASTRO_NIL", "VISUALIZADOR"];
     if (!validRoles.includes(normalizedRole)) {
       return res.status(400).json({ error: "Role inválida." });
     }
 
     try {
       const hash = await bcrypt.hash(password, 10);
+      const encryptedPassword = encryptPassword(password);
 
       const result = await sql`
-        INSERT INTO users (username, password_hash, role, is_active)
-        VALUES (${String(username).trim()}, ${hash}, ${normalizedRole}, ${is_active ?? true})
+        INSERT INTO users (username, password_hash, password_encrypted, role, is_active)
+        VALUES (${String(username).trim()}, ${hash}, ${encryptedPassword}, ${normalizedRole}, ${is_active ?? true})
         RETURNING id, username, role, is_active, created_at, updated_at
       `;
 
-      return res.status(201).json(result[0]);
+      return res.status(201).json({ ...result[0], password });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }

@@ -19,7 +19,7 @@ function destruirGraficosAntigos() {
 
 // ================= INICIALIZAÇÃO =================
 document.addEventListener("DOMContentLoaded", async function () {
-    verificarLogin();
+    await verificarLogin();
 
     const paginaAtual = window.location.pathname.split("/").pop();
     const usuarioLogado = localStorage.getItem("usuarioLogado");
@@ -30,28 +30,67 @@ document.addEventListener("DOMContentLoaded", async function () {
         await window.DB.init();
     }
 
+    if (
+        usuarioLogado &&
+        localStorage.getItem('authToken_v2') &&
+        paginaAtual !== 'login.html'
+    ) {
+        iniciarHeartbeatSessao();
+    }
+
     inicializarPagina();
 });
 // ================= VERIFICAR LOGIN =================
-function verificarLogin() {
+async function verificarLogin() {
     const usuarioLogado = localStorage.getItem('usuarioLogado');
+    const tokenSessao = localStorage.getItem('authToken_v2');
     const paginaAtual = window.location.pathname.split('/').pop();
 
+    if (paginaAtual === 'login.html') {
+        exibirAvisoSessaoEncerrada();
+    }
+
+    if (!tokenSessao) {
+        localStorage.removeItem('usuarioLogado');
+        localStorage.removeItem('perfilUsuario');
+    }
+
+    if (tokenSessao) {
+        try {
+            const currentUser = await window.apiClient.me(tokenSessao);
+            const savedSessionVersion = Number(localStorage.getItem('versao_sessao') || 1);
+            if (Number(currentUser.sessionVersion) !== savedSessionVersion) {
+                encerrarSessaoRemota();
+                return;
+            }
+            localStorage.setItem('versao_sessao', String(currentUser.sessionVersion));
+        } catch {
+            encerrarSessaoRemota();
+            return;
+        }
+    }
+
     // Se não está logado e não está na página de login, redireciona
-    if (!usuarioLogado && paginaAtual !== 'login.html') {
+    if ((!usuarioLogado || !tokenSessao) && paginaAtual !== 'login.html') {
         window.location.href = 'login.html';
         return;
     }
 
     // Se está logado e está na página de login, redireciona para dashboard
-    if (usuarioLogado && paginaAtual === 'login.html') {
+    if (usuarioLogado && tokenSessao && paginaAtual === 'login.html') {
         const perfil = obterPerfilUsuario();
         if (perfil === 'OPERADOR') {
             window.location.href = 'dashboard-operador.html';
         } else if (perfil === 'IMPORTACAO') {
             window.location.href = 'previsao.html';
+        } else if (perfil === 'CADASTRO_NIL') {
+            window.location.href = 'cadastro.html';
         } else if (perfil === 'VISUALIZADOR') {
             window.location.href = 'nil.html';
+        } else if (perfil === 'OPERADOR 2') {
+            window.location.href = 'index.html';
+        } else if (perfil === 'SUPERVISOR') {
+            window.location.href = 'index.html';
         } else {
             window.location.href = 'index.html';
         }
@@ -59,9 +98,13 @@ function verificarLogin() {
     }
 
     // Verificar permissão de acesso à página
-    if (usuarioLogado && paginaAtual !== 'login.html') {
+    if (usuarioLogado && tokenSessao && paginaAtual !== 'login.html') {
         verificarPerfil(paginaAtual);
         renderizarMenuLateral();
+
+        if (paginaAtual === 'dashboard-operador.html' && isUsuarioIsabelaRocha()) {
+            document.body.classList.add('isabela-dashboard');
+        }
     }
 
     // Exibir nome do usuário nas páginas internas
@@ -73,6 +116,72 @@ function verificarLogin() {
     }
 }
 
+function encerrarSessaoRemota() {
+    localStorage.removeItem('authToken_v2');
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('usuarioLogado');
+    localStorage.removeItem('perfilUsuario');
+    localStorage.removeItem('usuarioId');
+    localStorage.removeItem('versao_sessao');
+    sessionStorage.setItem(
+        'sessionEndedMessage',
+        'Sua sessão foi encerrada porque a senha foi alterada ou o usuário foi desativado/excluído.'
+    );
+    window.location.href = 'login.html';
+}
+
+function exibirAvisoSessaoEncerrada() {
+    const message = sessionStorage.getItem('sessionEndedMessage');
+    if (!message) return;
+    sessionStorage.removeItem('sessionEndedMessage');
+    alert(message);
+}
+
+function obterDeviceIdSessao() {
+    let deviceId = localStorage.getItem('device_id');
+    if (deviceId) return deviceId;
+
+    if (window.crypto?.randomUUID) {
+        deviceId = window.crypto.randomUUID();
+    } else {
+        deviceId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+    localStorage.setItem('device_id', deviceId);
+    return deviceId;
+}
+
+function iniciarHeartbeatSessao() {
+    if (!window.apiClient?.heartbeatSession) return;
+
+    const enviarHeartbeat = async () => {
+        const token = localStorage.getItem('authToken_v2');
+        const deviceId = obterDeviceIdSessao();
+        if (!token || !deviceId) return;
+
+        try {
+            await window.apiClient.heartbeatSession(token, {
+                device_id: deviceId,
+                pagina_atual: window.location.pathname.split('/').pop() || 'index.html',
+            });
+        } catch (err) {
+            console.error('Erro no heartbeat da sessão:', err);
+            if (
+                err.message.includes('Sessão') ||
+                err.message.includes('Token') ||
+                err.message.includes('autorização')
+            ) {
+                encerrarSessaoRemota();
+            }
+        }
+    };
+
+    enviarHeartbeat();
+    window.heartbeatSessaoInterval = window.setInterval(enviarHeartbeat, 30000);
+    window.addEventListener('beforeunload', () => {
+        window.clearInterval(window.heartbeatSessaoInterval);
+    });
+}
+
 // ================= PERFIL USUÁRIO =================
 function obterPerfilUsuario() {
     return String(localStorage.getItem('perfilUsuario') || '').trim().toUpperCase();
@@ -82,9 +191,12 @@ function obterPerfilUsuario() {
 function verificarPerfil(paginaAtual) {
     const perfil = obterPerfilUsuario();
 
-    const paginasOperador = ['dashboard-operador.html', 'cadastro.html', 'cadastro-aereo.html', 'etiquetas.html'];
+    const paginasOperador = ['dashboard-operador.html', 'cadastro.html', 'cadastro-aereo.html'];
     const paginasImportacao = ['previsao.html', 'historico.html'];
+    const paginasCadastroNil = ['cadastro.html', 'cadastro-aereo.html', 'historico.html', 'nil.html', 'historicoNIL.html'];
     const paginasAdmin = ['index.html', 'cadastro.html', 'cadastro-aereo.html', 'historico.html', 'nil.html', 'previsao.html', 'historicoNIL.html', 'admin-usuarios.html'];
+    const paginasOperador2 = ['index.html', 'cadastro.html', 'historico.html', 'previsao.html'];
+    const paginasSupervisor = ['index.html', 'historico.html'];
     const paginasVisualizador = ['nil.html', 'historicoNIL.html', 'historico.html'];
 
     if (perfil === 'OPERADOR' && !paginasOperador.includes(paginaAtual)) {
@@ -97,19 +209,38 @@ function verificarPerfil(paginaAtual) {
         return;
     }
 
+    if (perfil === 'CADASTRO_NIL' && !paginasCadastroNil.includes(paginaAtual)) {
+        window.location.href = 'cadastro.html';
+        return;
+    }
+
     if (perfil === 'VISUALIZADOR' && !paginasVisualizador.includes(paginaAtual)) {
         window.location.href = 'nil.html';
         return;
     }
 
     if (perfil === 'ADMIN') {
-        if (paginaAtual === 'dashboard-operador.html' || paginaAtual === 'etiquetas.html') {
+        if (paginaAtual === 'dashboard-operador.html') {
             window.location.href = 'index.html';
         }
         return;
     }
 
-    if (!paginasAdmin.includes(paginaAtual) && perfil !== 'OPERADOR' && perfil !== 'IMPORTACAO' && perfil !== 'VISUALIZADOR') {
+    if (perfil === 'OPERADOR 2') {
+        if (!paginasOperador2.includes(paginaAtual)) {
+            window.location.href = 'index.html';
+        }
+        return;
+    }
+
+    if (perfil === 'SUPERVISOR') {
+        if (!paginasSupervisor.includes(paginaAtual)) {
+            window.location.href = 'index.html';
+        }
+        return;
+    }
+
+    if (!paginasAdmin.includes(paginaAtual) && perfil !== 'OPERADOR' && perfil !== 'IMPORTACAO' && perfil !== 'CADASTRO_NIL' && perfil !== 'VISUALIZADOR') {
         window.location.href = 'login.html';
     }
 }
@@ -133,14 +264,6 @@ function renderizarMenuLateral() {
                 <i class="fas fa-ship"></i>
                 <span>Cadastro Marítimo</span>
             </a>
-            <a href="cadastro-aereo.html" class="menu-link ${paginaAtual === 'cadastro-aereo.html' ? 'active' : ''}">
-                <i class="fas fa-plane"></i>
-                <span>Cadastro Aéreo</span>
-            </a>
-            <a href="etiquetas.html" class="menu-link ${paginaAtual === 'etiquetas.html' ? 'active' : ''}">
-                <i class="fas fa-tags"></i>
-                <span>Etiquetas</span>
-            </a>
         `;
     } else if (perfil === 'IMPORTACAO') {
         sidebarMenu.innerHTML = `
@@ -153,15 +276,48 @@ function renderizarMenuLateral() {
                 <span>Histórico</span>
             </a>
         `;
+    } else if (perfil === 'CADASTRO_NIL') {
+        sidebarMenu.innerHTML = `
+            <a href="cadastro.html" class="menu-link ${paginaAtual === 'cadastro.html' ? 'active' : ''}">
+                <i class="fas fa-ship"></i>
+                <span>Cadastro Marítimo</span>
+            </a>
+            <a href="historico.html" class="menu-link ${paginaAtual === 'historico.html' ? 'active' : ''}">
+                <i class="fas fa-history"></i>
+                <span>Histórico</span>
+            </a>
+        `;
     } else if (perfil === 'VISUALIZADOR') {
         sidebarMenu.innerHTML = `
-            <a href="nil.html" class="menu-link ${paginaAtual === 'nil.html' ? 'active' : ''}">
-                <i class="fas fa-file-alt"></i>
-                <span>Emitir NIL</span>
+            <a href="historico.html" class="menu-link ${paginaAtual === 'historico.html' ? 'active' : ''}">
+                <i class="fas fa-history"></i>
+                <span>Histórico</span>
             </a>
-            <a href="historicoNIL.html" class="menu-link ${paginaAtual === 'historicoNIL.html' ? 'active' : ''}">
-                <i class="fas fa-print"></i>
-                <span>Histórico NIL</span>
+        `;
+    } else if (perfil === 'OPERADOR 2') {
+        sidebarMenu.innerHTML = `
+            <a href="index.html" class="menu-link ${paginaAtual === 'index.html' || paginaAtual === '' ? 'active' : ''}">
+                <i class="fas fa-chart-pie"></i>
+                <span>Dashboard</span>
+            </a>
+            <a href="cadastro.html" class="menu-link ${paginaAtual === 'cadastro.html' ? 'active' : ''}">
+                <i class="fas fa-ship"></i>
+                <span>Cadastro Marítimo</span>
+            </a>
+            <a href="historico.html" class="menu-link ${paginaAtual === 'historico.html' ? 'active' : ''}">
+                <i class="fas fa-history"></i>
+                <span>Histórico</span>
+            </a>
+            <a href="previsao.html" class="menu-link ${paginaAtual === 'previsao.html' ? 'active' : ''}">
+                <i class="fas fa-calendar-alt"></i>
+                <span>Previsão de Chegada</span>
+            </a>
+        `;
+    } else if (perfil === 'SUPERVISOR') {
+        sidebarMenu.innerHTML = `
+            <a href="index.html" class="menu-link ${paginaAtual === 'index.html' || paginaAtual === '' ? 'active' : ''}">
+                <i class="fas fa-chart-pie"></i>
+                <span>Dashboard</span>
             </a>
             <a href="historico.html" class="menu-link ${paginaAtual === 'historico.html' ? 'active' : ''}">
                 <i class="fas fa-history"></i>
@@ -178,10 +334,6 @@ function renderizarMenuLateral() {
                 <i class="fas fa-ship"></i>
                 <span>Cadastro Marítimo</span>
             </a>
-            <a href="cadastro-aereo.html" class="menu-link ${paginaAtual === 'cadastro-aereo.html' ? 'active' : ''}">
-                <i class="fas fa-plane"></i>
-                <span>Cadastro Aéreo</span>
-            </a>
             <a href="historico.html" class="menu-link ${paginaAtual === 'historico.html' ? 'active' : ''}">
                 <i class="fas fa-history"></i>
                 <span>Histórico</span>
@@ -189,14 +341,6 @@ function renderizarMenuLateral() {
             <a href="previsao.html" class="menu-link ${paginaAtual === 'previsao.html' ? 'active' : ''}">
                 <i class="fas fa-calendar-alt"></i>
                 <span>Previsão de Chegada</span>
-            </a>
-            <a href="nil.html" class="menu-link ${paginaAtual === 'nil.html' ? 'active' : ''}">
-                <i class="fas fa-file-alt"></i>
-                <span>Emitir NIL</span>
-            </a>
-            <a href="historicoNIL.html" class="menu-link ${paginaAtual === 'historicoNIL.html' ? 'active' : ''}">
-                <i class="fas fa-print"></i>
-                <span>Histórico NIL</span>
             </a>
             <a href="admin-usuarios.html" class="menu-link ${paginaAtual === 'admin-usuarios.html' ? 'active' : ''}">
                 <i class="fas fa-users-cog"></i>
@@ -239,8 +383,14 @@ function realizarLogin() {
                 window.location.href = 'dashboard-operador.html';
             } else if (perfil === 'IMPORTACAO') {
                 window.location.href = 'previsao.html';
+            } else if (perfil === 'CADASTRO_NIL') {
+                window.location.href = 'cadastro.html';
             } else if (perfil === 'VISUALIZADOR') {
                 window.location.href = 'nil.html';
+            } else if (perfil === 'OPERADOR 2') {
+                window.location.href = 'index.html';
+            } else if (perfil === 'SUPERVISOR') {
+                window.location.href = 'index.html';
             } else {
                 window.location.href = 'index.html';
             }
@@ -264,9 +414,25 @@ function sair() {
                 window.location.href = 'login.html';
             });
         } else {
-            localStorage.removeItem('usuarioLogado');
-            localStorage.removeItem('perfilUsuario');
-            window.location.href = 'login.html';
+            const finalizarLogout = () => {
+                localStorage.removeItem('authToken_v2');
+                localStorage.removeItem('authToken');
+                localStorage.removeItem('usuarioLogado');
+                localStorage.removeItem('perfilUsuario');
+                localStorage.removeItem('usuarioId');
+                localStorage.removeItem('versao_sessao');
+                window.location.href = 'login.html';
+            };
+            const token = localStorage.getItem('authToken_v2');
+            const deviceId = obterDeviceIdSessao();
+
+            if (window.apiClient?.removeActiveSession && token && deviceId) {
+                window.apiClient.removeActiveSession(token, deviceId)
+                    .catch((err) => console.error('Erro ao remover sessão ativa:', err))
+                    .finally(finalizarLogout);
+            } else {
+                finalizarLogout();
+            }
         }
     }
 }
@@ -345,10 +511,24 @@ function adicionarConversaoMaiusculo(elementId) {
 }
 
 // ================= FORMATAR MAIÚSCULO =================
-// Remove espaços duplicados e converte para maiúsculo
+// Remove espaços duplicados, caracteres invisíveis e converte para maiúsculo
 function formatarMaiusculo(valor) {
-    if (!valor) return '';
-    return valor.toUpperCase().trim().replace(/\s+/g, ' ');
+    if (valor == null) return '';
+
+    return String(valor)
+        .normalize('NFKC')
+        .replace(/[\u200B-\u200D\u2060\uFEFF\u00A0]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toUpperCase();
+}
+
+function normalizarContainer(valor) {
+    return formatarMaiusculo(valor).replace(/[^A-Z0-9]/g, '');
+}
+
+function validarFormatoSJ(sj) {
+    return /^[A-Z]{2}[0-9]{4}\/[0-9]{2}$/.test(formatarMaiusculo(sj).replace(/\s+/g, ''));
 }
 
 // ================= VALIDAR ISO CONTAINER =================
@@ -370,6 +550,10 @@ function validarCampos(dados) {
         if (!dados[campo] || dados[campo].trim() === '') {
             return { valido: false, mensagem: 'Todos os campos são obrigatórios!' };
         }
+
+        if (!validarFormatoSJ(dados.sj)) {
+            return { valido: false, mensagem: 'SJ inválido! Use 2 letras iniciais e 9 caracteres (ex: SJ1441/26).' };
+        }
     }
 
     // Validar container (11 caracteres)
@@ -383,31 +567,50 @@ function validarCampos(dados) {
     }
 
     // Verificar container duplicado no histórico
-    if (validarContainerDuplicado(dados.container)) {
-        return { valido: false, mensagem: 'Container já existe no histórico. Duplicados não são permitidos.' };
+    if (validarContainerDuplicado(dados.container, dados.sj)) {
+        return { valido: false, mensagem: 'Este container já está cadastrado para este mesmo processo SJ/ZJ!' };
     }
 
     return { valido: true };
 }
 
 // ================= VALIDAR CONTAINER DUPLICADO =================
-function validarContainerDuplicado(container, idExcluir = null) {
+function validarContainerDuplicado(container, sj, idExcluir = null) {
     const historico = window.DB?.obter('historico') || [];
     const containerNorm = formatarMaiusculo(container);
+    const sjNorm = formatarMaiusculo(sj).replace(/\s+/g, '');
     return historico.some(item => {
         if (!item || !item.container) return false;
         if (idExcluir && item.id === idExcluir) return false;
-        return formatarMaiusculo(item.container) === containerNorm;
+        return formatarMaiusculo(item.container) === containerNorm &&
+            formatarMaiusculo(item.sj).replace(/\s+/g, '') === sjNorm;
     });
 }
 
 // ================= VALIDAR CONTAINER EXISTENTE EM PREVISÃO =================
-function validarContainerExistenteEmPrevisao(container) {
+async function validarContainerExistenteEmPrevisao(container, sj) {
+    const containerNorm = normalizarContainer(container);
+    if (!containerNorm) return false;
+
+    try {
+        if (window.DB?.sincronizarPrevisoesChegada) {
+            await window.DB.sincronizarPrevisoesChegada();
+        }
+    } catch (err) {
+        console.warn('Não foi possível sincronizar previsões antes da validação:', err);
+    }
+
     const previsoes = window.DB?.obter('previsoesChegada') || [];
-    const previsoesLocais = JSON.parse(localStorage.getItem('previsoesChegada') || '[]');
-    const containerNorm = formatarMaiusculo(container);
-    return previsoes.some(item => item && item.container && formatarMaiusculo(item.container) === containerNorm)
-        || previsoesLocais.some(item => item && item.container && formatarMaiusculo(item.container) === containerNorm);
+    return previsoes.some((item) => {
+        if (!item || !item.container) return false;
+
+        const status = formatarMaiusculo(item.status || '');
+        if (['CHEGOU', 'CANCELADO'].includes(status)) return false;
+
+        return normalizarContainer(item.container) === containerNorm &&
+            formatarMaiusculo(item.sj).replace(/\s+/g, '') ===
+            formatarMaiusculo(sj).replace(/\s+/g, '');
+    });
 }
 
 // ================= VALIDAR CONTAINER NA MESMA SJ =================
@@ -461,7 +664,7 @@ function pesquisarSJ() {
         return;
     }
 
-    const historico = JSON.parse(localStorage.getItem('historico')) || [];
+    const historico = DB.obter('historico') || [];
     const sjExiste = historico.some(item => item.sj === sj);
 
     if (sjExiste) {
@@ -490,7 +693,7 @@ function pesquisarSJAereo() {
         return;
     }
 
-    const historico = JSON.parse(localStorage.getItem('historico')) || [];
+    const historico = DB.obter('historico') || [];
     const sjExiste = historico.some(item => item.sj === sj);
 
     if (sjExiste) {
@@ -503,7 +706,7 @@ function pesquisarSJAereo() {
 }
 
 // ================= SALVAR CONTAINER (HISTÓRICO) =================
-function salvarContainer(tipo) {
+async function salvarContainer(tipo) {
     let dados;
     let mensagemErro, mensagemSucesso;
 
@@ -576,10 +779,13 @@ function salvarContainer(tipo) {
     }
 
     // Impedir operador de cadastrar marítimo quando container já consta em previsão de chegada
-    if (tipo === 'maritimo' && obterPerfilUsuario() === 'OPERADOR' && validarContainerExistenteEmPrevisao(dados.container)) {
-        mensagemErro.textContent = 'Container já existe na Previsão de Chegada.';
-        mensagemErro.classList.add('show');
-        return;
+    if (tipo === 'maritimo' && obterPerfilUsuario() === 'OPERADOR') {
+        const existeEmPrevisao = await validarContainerExistenteEmPrevisao(dados.container, dados.sj);
+        if (existeEmPrevisao) {
+            mensagemErro.textContent = 'Container já existe na Previsão de Chegada.';
+            mensagemErro.classList.add('show');
+            return;
+        }
     }
 
     // Calcular tempo de descarregamento
@@ -598,10 +804,6 @@ function salvarContainer(tipo) {
     if (window.DB && typeof DB.adicionarHistorico === "function") {
         DB.adicionarHistorico(dados)
             .then(() => {
-                // Atualiza o cache local para que o histórico mostre o novo registo imediatamente
-                const historicoLocal = JSON.parse(localStorage.getItem('historico')) || [];
-                localStorage.setItem('historico', JSON.stringify([dados, ...historicoLocal]));
-
                 mensagemSucesso.textContent = 'Container registado com sucesso!';
                 mensagemSucesso.classList.add('show');
 
@@ -700,22 +902,12 @@ function exibirHistorico(dados) {
 function aplicarFiltros() {
     const historico = DB.obter('historico');
 
-    const dataInicio = document.getElementById('filtroDataInicio').value;
-    const dataFim = document.getElementById('filtroDataFim').value;
-    const doca = document.getElementById('filtroDoca').value;
-    const cliente = document.getElementById('filtroCliente').value.toLowerCase();
     const sj = document.getElementById('filtroSJHistorico').value.toUpperCase().trim();
     const ordenar = document.getElementById('filtroOrdenarHistorico').value;
 
     let dadosFiltrados = historico.filter(item => {
         let passa = true;
 
-        const dataRegistro = new Date(item.dataRegistro).toISOString().split('T')[0];
-
-        if (dataInicio && dataRegistro < dataInicio) passa = false;
-        if (dataFim && dataRegistro > dataFim) passa = false;
-        if (doca && item.doca !== doca) passa = false;
-        if (cliente && !item.responsavel.toLowerCase().includes(cliente)) passa = false;
         if (sj && !item.sj.includes(sj)) passa = false;
 
         return passa;
@@ -730,10 +922,6 @@ function aplicarFiltros() {
 }
 
 function limparFiltros() {
-    document.getElementById('filtroDataInicio').value = '';
-    document.getElementById('filtroDataFim').value = '';
-    document.getElementById('filtroDoca').value = '';
-    document.getElementById('filtroCliente').value = '';
     document.getElementById('filtroSJHistorico').value = '';
     document.getElementById('filtroOrdenarHistorico').value = '';
     carregarHistorico();
@@ -854,51 +1042,6 @@ function calcularContainerMaisDemorado(historico) {
     };
 }
 
-// ================= CALCULAR SJ MAIS DEMORADA =================
-function calcularSJMaisDemorada(historico) {
-    if (historico.length === 0) return { sj: '-', tempo: '00:00' };
-
-    const temposPorSJ = {};
-
-    historico.forEach(item => {
-        if (item.tempoMinutos) {
-            if (!temposPorSJ[item.sj]) {
-                temposPorSJ[item.sj] = 0;
-            }
-            temposPorSJ[item.sj] += item.tempoMinutos;
-        }
-    });
-
-    let sjMaisDemorada = '-';
-    let maiorTempo = 0;
-
-    for (let sj in temposPorSJ) {
-        if (temposPorSJ[sj] > maiorTempo) {
-            maiorTempo = temposPorSJ[sj];
-            sjMaisDemorada = sj;
-        }
-    }
-
-    const horas = Math.floor(maiorTempo / 60);
-    const minutos = maiorTempo % 60;
-    const tempoFormatado = `${String(horas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}`;
-
-    return { sj: sjMaisDemorada, tempo: tempoFormatado };
-}
-
-// ================= CLASSIFICAR PREVISÃO =================
-function classificarPrevisao(dataPrevisao) {
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
-
-    const dataPrev = new Date(dataPrevisao);
-    dataPrev.setHours(0, 0, 0, 0);
-
-    if (dataPrev < hoje) return 'ATRASADO';
-    if (dataPrev.getTime() === hoje.getTime()) return 'EM DIA';
-    return 'ADIANTADO';
-}
-
 // ================= OBTER PREVISÕES PENDENTES =================
 function obterPrevisoesPendentes(previsoes) {
     const historico = DB.obter('historico') || [];
@@ -917,29 +1060,6 @@ function obterPrevisoesPendentes(previsoes) {
 
 function isUsuarioIsabelaRocha() {
     return String(localStorage.getItem('usuarioLogado') || '').toUpperCase() === 'ISABELAROCHA';
-}
-
-function validarDashboardPrevisoes() {
-    if (!isUsuarioIsabelaRocha()) return;
-
-    const previsoes = DB.obter('previsoesChegada') || [];
-    const historico = DB.obter('historico') || [];
-    const pendentes = obterPrevisoesPendentes(previsoes);
-
-    console.group('VALIDAÇÃO DASHBOARD PREVISÕES - IsabelaRocha');
-    console.log('Total previsoesChegada:', previsoes.length);
-    console.log('Total historico:', historico.length);
-    console.log('Total pendentes:', pendentes.length);
-    console.log('Total atrasados no dashboard:', contarPorClassificacao().atrasados);
-    console.log('Total atrasados em previsao.js (não disponível aqui): usar forecast page para comparar');
-    console.table(previsoes.map(item => ({
-        id: item.id,
-        status: item.status,
-        dataPrevisao: item.dataPrevisao,
-        container: item.container,
-        sj: item.sj
-    })).slice(0, 50));
-    console.groupEnd();
 }
 
 // ================= CARREGAR PREVISÕES HOJE =================
@@ -1036,13 +1156,6 @@ function atualizarCards(historico) {
         elemContainerDemorado.textContent = `${containerMaisDemorado.container} (${containerMaisDemorado.tempo})`;
     }
 
-    // SJ mais demorada
-    const sjMaisDemorada = calcularSJMaisDemorada(historico);
-    const elemSJDemorada = document.getElementById('sjMaisDemorada');
-    if (elemSJDemorada) {
-        elemSJDemorada.textContent = `${sjMaisDemorada.sj} (${sjMaisDemorada.tempo})`;
-    }
-
     // Previsões para hoje
     const previsoesHoje = carregarPrevisoesHoje();
     const elemPrevisoes = document.getElementById('previsoesHoje');
@@ -1057,38 +1170,6 @@ function atualizarCards(historico) {
         elemChegadas.textContent = chegadasHoje;
     }
 
-    // Previsões por classificação
-    const classificacao = contarPorClassificacao();
-    const elemAtrasados = document.getElementById('totalAtrasados');
-    const elemEmDia = document.getElementById('totalEmDia');
-    const elemAdiantados = document.getElementById('totalAdiantados');
-
-    if (elemAtrasados) elemAtrasados.textContent = classificacao.atrasados;
-    if (elemEmDia) elemEmDia.textContent = classificacao.emDia;
-    if (elemAdiantados) elemAdiantados.textContent = classificacao.adiantados;
-
-    validarDashboardPrevisoes();
-}
-
-// ================= CONTAR POR CLASSIFICAÇÃO =================
-function contarPorClassificacao() {
-    const previsoes = obterPrevisoesPendentes(DB.obter('previsoesChegada'));
-
-    let atrasados = 0;
-    let emDia = 0;
-    let adiantados = 0;
-
-    previsoes.forEach(item => {
-        const status = String(item.status || '').trim().toUpperCase();
-        if (status === 'CHEGOU' || status === 'CANCELADO') return;
-
-        const classificacao = classificarPrevisao(item.dataPrevisao);
-        if (classificacao === 'ATRASADO') atrasados++;
-        else if (classificacao === 'EM DIA') emDia++;
-        else if (classificacao === 'ADIANTADO') adiantados++;
-    });
-
-    return { atrasados, emDia, adiantados };
 }
 
 // ================= CONFIRMAR EXCLUSÃO =================
@@ -1141,7 +1222,11 @@ function fecharModalConfirmacao() {
 // ================= VERIFICAR PERMISSÃO EDIÇÃO =================
 function verificarPermissaoEdicao() {
     const usuarioLogado = localStorage.getItem('usuarioLogado');
-    return usuarioLogado && usuarioLogado.toUpperCase() === 'ISABELAROCHA';
+    const perfil = obterPerfilUsuario();
+    return perfil !== 'CADASTRO_NIL' &&
+        perfil !== 'OPERADOR 2' &&
+        perfil !== 'SUPERVISOR' &&
+        usuarioLogado && usuarioLogado.toUpperCase() === 'ISABELAROCHA';
 }
 
 // ================= ABRIR MODAL EDIÇÃO =================
@@ -1242,9 +1327,14 @@ function salvarEdicao() {
         return;
     }
 
-    // Validar container duplicado em outro registro
-    if (validarContainerDuplicado(dados.container, id)) {
-        alert('Container já existe em outro registro. Não é permitido duplicar containers.');
+    if (!validarFormatoSJ(dados.sj)) {
+        alert('SJ inválido! Use 2 letras iniciais e 9 caracteres (ex: SJ1441/26).');
+        return;
+    }
+
+    // Validar container duplicado no mesmo processo
+    if (validarContainerDuplicado(dados.container, dados.sj, id)) {
+        alert('Este container já está cadastrado para este mesmo processo SJ/ZJ!');
         return;
     }
 

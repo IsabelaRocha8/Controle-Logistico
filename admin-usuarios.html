@@ -24,10 +24,6 @@
                     <i class="fas fa-ship"></i>
                     <span>Cadastro Marítimo</span>
                 </a>
-                <a href="cadastro-aereo.html" class="menu-link">
-                    <i class="fas fa-plane"></i>
-                    <span>Cadastro Aéreo</span>
-                </a>
                 <a href="historico.html" class="menu-link">
                     <i class="fas fa-history"></i>
                     <span>Histórico</span>
@@ -35,14 +31,6 @@
                 <a href="previsao.html" class="menu-link">
                     <i class="fas fa-calendar-alt"></i>
                     <span>Previsão de Chegada</span>
-                </a>
-                <a href="nil.html" class="menu-link">
-                    <i class="fas fa-file-alt"></i>
-                    <span>Emitir NIL</span>
-                </a>
-                <a href="historicoNIL.html" class="menu-link">
-                    <i class="fas fa-print"></i>
-                    <span>Histórico NIL</span>
                 </a>
                 <a href="admin-usuarios.html" class="menu-link active">
                     <i class="fas fa-users-cog"></i>
@@ -97,8 +85,11 @@
                                 <select id="roleUsuario" required>
                                     <option value="">Selecione</option>
                                     <option value="ADMIN">Admin</option>
+                                    <option value="SUPERVISOR">SUPERVISOR</option>
+                                    <option value="OPERADOR 2">OPERADOR 2</option>
                                     <option value="OPERADOR">Usuário Tipo 2 (Operador)</option>
                                     <option value="IMPORTACAO">Usuário Tipo 3 (Importação)</option>
+                                    <option value="CADASTRO_NIL">Usuário Tipo 4 (Cadastro e NIL)</option>
                                     <option value="VISUALIZADOR">Visualizador</option>
                                 </select>
                             </div>
@@ -155,6 +146,7 @@
                             <tr>
                                 <th>ID</th>
                                 <th>Usuário</th>
+                                <th>Senha</th>
                                 <th>Perfil</th>
                                 <th>Ativo</th>
                                 <th>Criado em</th>
@@ -164,10 +156,35 @@
                         </thead>
                         <tbody id="tabelaUsuarios">
                             <tr>
-                                <td colspan="7" class="no-data">Nenhum usuário cadastrado</td>
+                                <td colspan="8" class="no-data">Nenhum usuário cadastrado</td>
                             </tr>
                         </tbody>
                     </table>
+                </div>
+
+                <div class="form-container" style="margin-top: 24px;">
+                    <h3 style="color: #00469B; margin-bottom: 16px;">Computadores Conectados Agora</h3>
+                    <p style="margin-bottom: 16px;">
+                        Total ativo: <strong id="totalSessoesAtivas">0</strong>
+                    </p>
+                    <div class="table-container">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Usuário</th>
+                                    <th>Perfil</th>
+                                    <th>Página Atual</th>
+                                    <th>Último Acesso</th>
+                                    <th>Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabelaSessoesAtivas">
+                                <tr>
+                                    <td colspan="5" class="no-data">Nenhum computador ativo</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </main>
@@ -178,12 +195,14 @@
     <script src="script.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async function () {
-            if (!validarPermissaoAdmin()) {
+            if (!validarPermissaoAdmin() && !isUsuarioIsabelaRocha()) {
                 alert('Apenas ADMIN pode acessar a gestão de usuários.');
                 window.location.href = 'index.html';
                 return;
             }
             await carregarUsuarios();
+            await carregarSessoesAtivas();
+            window.sessoesRefreshInterval = window.setInterval(carregarSessoesAtivas, 30000);
 
             const formSenha = document.getElementById('formAlterarSenha');
             formSenha.addEventListener('submit', async function (e) {
@@ -200,38 +219,99 @@
 
         async function carregarUsuarios() {
             const tbody = document.getElementById('tabelaUsuarios');
-            tbody.innerHTML = '<tr><td colspan="7" class="no-data">Carregando...</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="no-data">Carregando...</td></tr>';
 
             try {
                 const token = Auth.obterToken();
                 const usuarios = await apiClient.listUsers(token);
 
                 if (!usuarios.length) {
-                    tbody.innerHTML = '<tr><td colspan="7" class="no-data">Nenhum usuário cadastrado</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="8" class="no-data">Nenhum usuário cadastrado</td></tr>';
                     return;
                 }
 
+                async function carregarSessoesAtivas() {
+                    const tbody = document.getElementById('tabelaSessoesAtivas');
+                    const total = document.getElementById('totalSessoesAtivas');
+
+                    try {
+                        const result = await apiClient.listActiveSessions(Auth.obterToken());
+                        total.textContent = String(result.total || 0);
+
+                        if (!result.sessions?.length) {
+                            tbody.innerHTML = '<tr><td colspan="5" class="no-data">Nenhum computador ativo</td></tr>';
+                            return;
+                        }
+
+                        tbody.innerHTML = '';
+                        result.sessions.forEach(session => {
+                            const tr = document.createElement('tr');
+                            tr.innerHTML = `
+                                <td>${session.usuario_nome}</td>
+                                <td>${session.perfil}</td>
+                                <td>${session.pagina_atual}</td>
+                                <td>${new Date(session.ultimo_acesso).toLocaleString('pt-BR')}</td>
+                                <td>
+                                    <button class="btn btn-sm" style="background:#dc3545;color:#fff;padding:6px 10px;"
+                                        onclick="desconectarComputador('${session.device_id}')">
+                                        Desconectar
+                                    </button>
+                                </td>
+                            `;
+                            tbody.appendChild(tr);
+                        });
+                    } catch (err) {
+                        console.error('Erro ao carregar sessões ativas:', err);
+                        total.textContent = '0';
+                        tbody.innerHTML = '<tr><td colspan="5" class="no-data">Erro ao carregar sessões</td></tr>';
+                    }
+                }
+
+                async function desconectarComputador(deviceId) {
+                    if (!confirm('Deseja desconectar este computador?')) return;
+
+                    try {
+                        await apiClient.disconnectSession(Auth.obterToken(), deviceId);
+                        await carregarSessoesAtivas();
+                    } catch (err) {
+                        console.error('Erro ao desconectar computador:', err);
+                        alert(err.message || 'Erro ao desconectar computador.');
+                    }
+                }
+
                 tbody.innerHTML = '';
-                usuarios.forEach(u => {
+                window.usuariosCarregados = usuarios;
+                usuarios.forEach((u, index) => {
                     const tr = document.createElement('tr');
+                    const podeExibirSenha = validarPermissaoAdmin() || isUsuarioIsabelaRocha();
+                    const senhaHtml = !podeExibirSenha
+                        ? '<span>Não disponível</span>'
+                        : u.password
+                            ? `<span id="senhaUsuario-${index}">••••••</span>
+                               <button type="button" class="btn btn-sm btn-secondary" onclick="toggleUserPassword(${index})">
+                                   <i class="fas fa-eye"></i>
+                               </button>`
+                            : '<span>Não disponível</span>';
+                    const botaoExcluir = u.id === 1
+                        ? ''
+                        : `<button class="btn btn-sm" style="background:#dc3545;color:#fff;padding:6px 10px;" onclick="excluirUsuario(${u.id})">
+                               <i class="fas fa-trash"></i>
+                           </button>`;
                     tr.innerHTML = `
-                        <td>${u.id}</td>
+                        <td>${index + 1}</td>
                         <td>${u.username}</td>
+                        <td>${senhaHtml}</td>
                         <td>${u.role}</td>
                         <td>${u.is_active ? 'Sim' : 'Não'}</td>
                         <td>${u.created_at ? new Date(u.created_at).toLocaleString('pt-BR') : '-'}</td>
                         <td>${u.updated_at ? new Date(u.updated_at).toLocaleString('pt-BR') : '-'}</td>
-                        <td>
-                            <button class="btn btn-sm" style="background:#dc3545;color:#fff;padding:6px 10px;" onclick="excluirUsuario(${u.id})">
-                                <i class="fas fa-trash"></i>
-                            </button>
-                        </td>
+                        <td>${botaoExcluir}</td>
                     `;
                     tbody.appendChild(tr);
                 });
             } catch (err) {
                 console.error(err);
-                tbody.innerHTML = '<tr><td colspan="7" class="no-data">Erro ao carregar usuários</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" class="no-data">Erro ao carregar usuários</td></tr>';
             }
         }
 
@@ -283,6 +363,11 @@
         }
 
         async function excluirUsuario(id) {
+            if (Number(id) === 1) {
+                alert('O usuário ID 1 não pode ser excluído.');
+                return;
+            }
+
             if (!confirm('Deseja realmente excluir este usuário?')) return;
 
             try {
@@ -301,16 +386,44 @@
             el.type = el.type === 'password' ? 'text' : 'password';
         }
 
+        function toggleUserPassword(index) {
+            const span = document.getElementById(`senhaUsuario-${index}`);
+            const usuario = window.usuariosCarregados?.[index];
+            if (!span || !usuario?.password) return;
+
+            const visible = span.dataset.visible === 'true';
+            span.textContent = visible ? '••••••' : usuario.password;
+            span.dataset.visible = visible ? 'false' : 'true';
+        }
+
         async function alterarSenha() {
+            const targetUserId = document.getElementById('targetUserId').value;
+            if (Number(targetUserId) === 1 && !isUsuarioIsabelaRocha()) {
+                alert('Somente IsabelaRocha pode alterar a senha do usuário ID 1.');
+                return;
+            }
+
+            const invalidateSessions = confirm(
+                'Senha alterada! Deseja deslogar este usuário de todos os outros computadores conectados agora?'
+            );
+
             try {
                 const token = Auth.obterToken();
                 const payload = {
-                    targetUserId: document.getElementById('targetUserId').value || undefined,
+                    targetUserId: targetUserId || undefined,
                     currentPassword: document.getElementById('senhaAtual').value || undefined,
                     newPassword: document.getElementById('novaSenha').value,
+                    invalidateSessions,
                 };
-                await apiClient.changePassword(token, payload);
+                const result = await apiClient.changePassword(token, payload);
                 alert('Senha alterada com sucesso.');
+
+                const currentUserId = Auth.obterUsuarioId();
+                const targetId = targetUserId || currentUserId;
+                if (invalidateSessions && String(targetId) === String(currentUserId)) {
+                    localStorage.setItem('versao_sessao', String(result.sessionVersion));
+                }
+
                 document.getElementById('formAlterarSenha').reset();
             } catch (err) {
                 alert(err.message || 'Erro ao alterar senha.');
@@ -320,4 +433,3 @@
     </script>
 </body>
 </html>
-

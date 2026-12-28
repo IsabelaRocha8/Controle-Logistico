@@ -65,8 +65,12 @@ function configurarCampoModal() {
     const labelConteudo = document.querySelector('label[for="conteudoPrevisao"]');
     const labelTransp = document.querySelector('label[for="transportadoraPrevisao"]');
 
-    if (perfil !== 'ADMIN' && perfil !== 'IMPORTACAO') {
+    if (perfil !== 'ADMIN' && perfil !== 'IMPORTACAO' && perfil !== 'OPERADOR 2') {
         return;
+    }
+
+    function validarFormatoSJ(sj) {
+        return /^[A-Z]{2}[0-9]{4}\/[0-9]{2}$/.test(String(sj || '').trim().toUpperCase());
     }
 
     const aplicarRegrasModal = (modal) => {
@@ -156,6 +160,12 @@ async function salvarPrevisao() {
     const msgErro = document.getElementById('mensagemErroPrevisao');
     const msgSucesso = document.getElementById('mensagemSucessoPrevisao');
 
+    if (!validarFormatoSJ(sj)) {
+        msgErro.textContent = 'SJ inválido! Use 2 letras iniciais e 9 caracteres (ex: SJ1441/26).';
+        msgErro.classList.add('show');
+        return;
+    }
+
     if (containersAdicionados.length === 0) {
         msgErro.textContent = "Adicione pelo menos um container.";
         msgErro.classList.add('show');
@@ -185,9 +195,6 @@ async function salvarPrevisao() {
             await window.apiClient.createPrevisao(reg);
         }
 
-        const previsoesLocais = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
-        localStorage.setItem('previsoesChegada', JSON.stringify([...previsoesLocais, ...payload]));
-
         msgSucesso.textContent = "Salvo com sucesso!";
         msgSucesso.classList.add('show');
         setTimeout(() => location.reload(), 1500);
@@ -199,7 +206,7 @@ async function salvarPrevisao() {
 
 // ================= DASHBOARD =================
 function carregarKPIsPrevisao() {
-    const dados = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const dados = window.DB?.obter('previsoesChegada') || [];
     const pendentes = obterPrevisoesPendentes(dados);
     const hoje = new Date().toISOString().split('T')[0];
     const atrasados = pendentes.filter(i => i.dataPrevisao < hoje).length;
@@ -210,7 +217,7 @@ function carregarKPIsPrevisao() {
 }
 
 function carregarContainerCards() {
-    const dados = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const dados = window.DB?.obter('previsoesChegada') || [];
     let atualizarIds = false;
 
     dados.forEach(item => {
@@ -219,10 +226,6 @@ function carregarContainerCards() {
             atualizarIds = true;
         }
     });
-
-    if (atualizarIds) {
-        localStorage.setItem('previsoesChegada', JSON.stringify(dados));
-    }
 
     const pendentes = obterPrevisoesPendentes(dados);
     const containerUI = document.getElementById('containerCards');
@@ -254,7 +257,7 @@ function carregarContainerCards() {
 }
 
 function obterPrevisoesPendentes(previsoes) {
-    const historico = JSON.parse(localStorage.getItem('historico')) || [];
+    const historico = window.DB?.obter('historico') || [];
     const containersNoHistorico = new Set(
         historico
             .map(item => (item?.container || '').toString().trim().toUpperCase())
@@ -271,14 +274,14 @@ function obterPrevisoesPendentes(previsoes) {
 function verificarPermissoesCadastro() {
     const perfil = String(localStorage.getItem('perfilUsuario') || '').trim().toUpperCase();
     const form = document.getElementById('formPrevisao');
-    if (form) form.style.display = (perfil === 'ADMIN' || perfil === 'IMPORTACAO') ? 'block' : 'none';
+    if (form) form.style.display = (perfil === 'ADMIN' || perfil === 'IMPORTACAO' || perfil === 'OPERADOR 2') ? 'block' : 'none';
 }
 
 // ================= REGISTRAR CHEGADA =================
 function abrirModalRegistro(id) {
     if (!id) return;
 
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     const previsao = previsoes.find(item => item.id === id);
     if (!previsao) return;
 
@@ -366,7 +369,7 @@ async function confirmarChegada() {
         return;
     }
 
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     const itemIndex = previsoes.findIndex(item => item.id === selectedId);
     const item = itemIndex >= 0 ? previsoes[itemIndex] : null;
     if (!item) return;
@@ -390,8 +393,9 @@ async function confirmarChegada() {
     };
 
     try {
-        if (typeof validarContainerDuplicado === 'function' && validarContainerDuplicado(payloadChegada.container)) {
-            const mensagem = 'Container já existe no histórico. Não é permitido registrar containers duplicados.';
+        if (typeof validarContainerDuplicado === 'function' &&
+            validarContainerDuplicado(payloadChegada.container, payloadChegada.sj)) {
+            const mensagem = 'Este container já está cadastrado para este mesmo processo SJ/ZJ!';
             mensagemErro.textContent = mensagem;
             mensagemErro.classList.add('show');
             exibirModalFeedbackChegada('erro', mensagem);
@@ -404,7 +408,6 @@ async function confirmarChegada() {
             await window.DB.adicionarHistorico(payloadChegada);
             const hoje = agora.toISOString().split('T')[0];
             previsoes[itemIndex] = { ...item, status: 'CHEGOU', dataChegada: hoje, horaInicio, horaFinal, responsavel, cte, doca };
-            localStorage.setItem('previsoesChegada', JSON.stringify(previsoes));
         } else {
             throw new Error('Integração de API indisponível.');
         }

@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // ================= CARREGAR CHEGADAS HOJE =================
 function carregarChegadasHoje() {
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     const hoje = new Date().toISOString().split('T')[0];
     
     const chegadasHoje = previsoes.filter(item => item.dataPrevisao === hoje);
@@ -84,7 +84,7 @@ function carregarChegadasHoje() {
 
 // ================= CARREGAR TODAS PREVISÕES =================
 function carregarTodasPrevisoes() {
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     
     // Ordenar por data mais próxima
     const previsoesOrdenadas = previsoes.sort((a, b) => 
@@ -182,7 +182,7 @@ async function salvarChegada() {
 
 // ================= REGISTRAR CHEGADA =================
 async function registrarChegada(dados) {
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     const usuarioLogado = localStorage.getItem('usuarioLogado') || 'OPERADOR';
     const agora = new Date();
     const hoje = agora.toISOString().split('T')[0];
@@ -222,8 +222,9 @@ async function registrarChegada(dados) {
 
         try {
             if (window.DB) {
-                if (typeof validarContainerDuplicado === 'function' && validarContainerDuplicado(registroHistorico.container)) {
-                    alert('Container já existe no histórico. Não é permitido registrar containers duplicados.');
+                if (typeof validarContainerDuplicado === 'function' &&
+                    validarContainerDuplicado(registroHistorico.container, registroHistorico.sj)) {
+                    alert('Este container já está cadastrado para este mesmo processo SJ/ZJ!');
                     return;
                 }
 
@@ -252,14 +253,13 @@ async function registrarChegada(dados) {
 
 // ================= ATUALIZAR STATUS PREVISÃO =================
 function atualizarStatusPrevisao(index, dadosChegada) {
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     
     previsoes[index] = {
         ...previsoes[index],
         ...dadosChegada
     };
     
-    localStorage.setItem('previsoesChegada', JSON.stringify(previsoes));
 }
 
 // Fechar modal ao clicar fora

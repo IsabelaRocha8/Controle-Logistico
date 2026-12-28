@@ -1,7 +1,12 @@
 const { sql, garantirTabelas } = require("../lib/db");
+const { normalizarSJ, validarFormatoSJ } = require("../lib/validation");
 
 function norm(v) {
   return String(v || "").trim().toUpperCase();
+}
+
+function erroDuplicado(err) {
+  return err?.code === "23505" || err?.cause?.code === "23505";
 }
 
 function obterTipoSJ(sj) {
@@ -49,11 +54,11 @@ module.exports = async (req, res) => {
       tempoFormatado,
     } = req.body ?? {};
 
-    const sjNorm = norm(sj);
+    const sjNorm = normalizarSJ(sj);
     const containerNorm = norm(container);
     const cteNorm = norm(cte);
 
-    if (!sjNorm || !containerNorm || !cteNorm || !doca) {
+    if (!validarFormatoSJ(sjNorm) || !containerNorm || !cteNorm || !doca) {
       return res.status(400).json({
         error: "Campos obrigatórios: sj, container, cte, doca",
       });
@@ -63,12 +68,12 @@ module.exports = async (req, res) => {
       const existentes = await sql`
         SELECT id
         FROM historico
-        WHERE container = ${containerNorm}
+        WHERE sj = ${sjNorm} AND container = ${containerNorm}
       `;
 
       if (existentes.length > 0) {
         return res.status(409).json({
-          error: "Container já registrado. Registros duplicados não são permitidos.",
+          error: "Este container já está cadastrado para este mesmo processo SJ/ZJ!",
         });
       }
 
@@ -91,6 +96,11 @@ module.exports = async (req, res) => {
 
       return res.json({ id: result[0].id });
     } catch (err) {
+      if (erroDuplicado(err)) {
+        return res.status(409).json({
+          error: "Este container jÃ¡ estÃ¡ cadastrado para este mesmo processo SJ/ZJ!",
+        });
+      }
       return res.status(500).json({ error: err.message });
     }
   }
@@ -134,19 +144,26 @@ module.exports = async (req, res) => {
       tempoFormatado,
     } = req.body ?? {};
 
+    const sjNorm = sj ? normalizarSJ(sj) : null;
     const containerNorm = container ? norm(container) : null;
+
+    if (!sjNorm || !validarFormatoSJ(sjNorm) || !containerNorm) {
+      return res.status(400).json({
+        error: "SJ inválido! Use 2 letras iniciais e 9 caracteres (ex: SJ1441/26).",
+      });
+    }
 
     try {
       if (containerNorm) {
         const existentes = await sql`
           SELECT id
           FROM historico
-          WHERE container = ${containerNorm} AND id != ${id}
+          WHERE sj = ${sjNorm} AND container = ${containerNorm} AND id != ${id}
         `;
 
         if (existentes.length > 0) {
           return res.status(409).json({
-            error: "Container já registrado. Registros duplicados não são permitidos.",
+            error: "Este container já está cadastrado para este mesmo processo SJ/ZJ!",
           });
         }
       }
@@ -154,7 +171,7 @@ module.exports = async (req, res) => {
       await sql`
         UPDATE historico
         SET
-          sj = ${sj ? norm(sj) : null},
+          sj = ${sjNorm},
           container = ${container ? norm(container) : null},
           cte = ${cte ? norm(cte) : null},
           doca = ${doca ?? null},
@@ -171,6 +188,11 @@ module.exports = async (req, res) => {
 
       return res.json({ ok: true, id });
     } catch (err) {
+      if (erroDuplicado(err)) {
+        return res.status(409).json({
+          error: "Este container jÃ¡ estÃ¡ cadastrado para este mesmo processo SJ/ZJ!",
+        });
+      }
       return res.status(500).json({ error: err.message });
     }
   }

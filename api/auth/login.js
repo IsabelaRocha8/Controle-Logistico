@@ -17,7 +17,7 @@ module.exports = async (req, res) => {
     return res.status(500).json({ error: err.message });
   }
 
-  const { username, password } = req.body ?? {};
+  const { username, password, device_id } = req.body ?? {};
 
   if (!username || !password) {
     return res
@@ -27,7 +27,7 @@ module.exports = async (req, res) => {
 
   try {
     const rows =
-      await sql`SELECT id, username, password_hash, role, is_active FROM users WHERE username = ${username} LIMIT 1`;
+      await sql`SELECT id, username, password_hash, role, is_active, versao_sessao FROM users WHERE username = ${username} LIMIT 1`;
 
     if (!rows.length) {
       return res.status(401).json({ error: "Credenciais inválidas." });
@@ -48,11 +48,31 @@ module.exports = async (req, res) => {
       sub: user.id,
       username: user.username,
       role: user.role,
+      sessionVersion: user.versao_sessao,
     };
 
     const token = jwt.sign(payload, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN,
     });
+
+    if (device_id) {
+      await sql`
+        INSERT INTO sessoes_ativas (
+          device_id, usuario_id, usuario_nome, perfil, pagina_atual, ultimo_acesso, desconectado
+        )
+        VALUES (
+          ${String(device_id)}, ${user.id}, ${user.username},
+          ${String(user.role).trim().toUpperCase()}, 'login.html', NOW(), FALSE
+        )
+        ON CONFLICT (device_id) DO UPDATE SET
+          usuario_id = EXCLUDED.usuario_id,
+          usuario_nome = EXCLUDED.usuario_nome,
+          perfil = EXCLUDED.perfil,
+          pagina_atual = EXCLUDED.pagina_atual,
+          ultimo_acesso = EXCLUDED.ultimo_acesso,
+          desconectado = FALSE
+      `;
+    }
 
     return res.json({
       token,
@@ -60,6 +80,7 @@ module.exports = async (req, res) => {
         id: user.id,
         username: user.username,
         role: String(user.role || '').trim().toUpperCase(),
+        sessionVersion: user.versao_sessao,
       },
     });
   } catch (err) {

@@ -1232,6 +1232,84 @@ body {
     font-size: 13px;
 }
 
+/* ================= TEMA ROSA - DASHBOARD ISABELA ================= */
+body.isabela-dashboard,
+body.isabela-dashboard .main-wrapper {
+    background: #FFF1F6;
+}
+
+.isabela-dashboard .sidebar {
+    background: #B4235A;
+    box-shadow: 2px 0 8px rgba(131, 24, 67, 0.18);
+}
+
+.isabela-dashboard .sidebar-header,
+.isabela-dashboard .menu-link.active {
+    background: #831843;
+}
+
+.isabela-dashboard .header {
+    box-shadow: 0 2px 8px rgba(131, 24, 67, 0.1);
+}
+
+.isabela-dashboard .header-left h1,
+.isabela-dashboard .user-profile i,
+.isabela-dashboard .dashboard-content > div > h2,
+.isabela-dashboard .container-card-info i,
+.isabela-dashboard .kpi-info h3 {
+    color: #B4235A;
+}
+
+.isabela-dashboard .user-profile {
+    background: #FCE4EE;
+}
+
+.isabela-dashboard .btn-logout,
+.isabela-dashboard .btn-primary,
+.isabela-dashboard .btn-info,
+.isabela-dashboard .btn-compact-primary {
+    background: #B4235A;
+}
+
+.isabela-dashboard .btn-logout:hover,
+.isabela-dashboard .btn-primary:hover,
+.isabela-dashboard .btn-info:hover,
+.isabela-dashboard .btn-compact-primary:hover {
+    background: #831843;
+}
+
+.isabela-dashboard .kpi-card,
+.isabela-dashboard .container-card,
+.isabela-dashboard .container-card-group {
+    border-top-color: #D94680;
+    box-shadow: 0 2px 8px rgba(180, 35, 90, 0.1);
+}
+
+.isabela-dashboard .kpi-card:hover,
+.isabela-dashboard .container-card:hover,
+.isabela-dashboard .container-card-group:hover {
+    box-shadow: 0 8px 24px rgba(180, 35, 90, 0.18);
+}
+
+.isabela-dashboard .kpi-icon {
+    background: linear-gradient(135deg, #EC4899 0%, #BE185D 100%) !important;
+}
+
+.isabela-dashboard .container-card-header,
+.isabela-dashboard .container-card-footer {
+    border-color: #F8C8DC;
+}
+
+.isabela-dashboard .btn-card-action,
+.isabela-dashboard .container-card-footer .btn-card-action[style] {
+    background: #C0266D !important;
+}
+
+.isabela-dashboard .btn-card-action:hover {
+    background: #9D174D !important;
+    box-shadow: 0 4px 12px rgba(192, 38, 109, 0.3);
+}
+
 /* ================= IMPRESSÃO ETIQUETAS ================= */
 @media print {
     /* Ocultar tudo o que não seja o conteúdo da etiqueta */

@@ -28,7 +28,6 @@ document.addEventListener('DOMContentLoaded', async function() {
     setInterval(carregarDashboardOperador, 5000);
 });
 
-let previsaoParaEtiqueta = null;
 
 function gerarIdUnico() {
     return crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).substring(2, 10));
@@ -49,23 +48,8 @@ function formatarDataParaDia(valor) {
     return data.toISOString().split('T')[0];
 }
 
-function atualizarPrevisaoLocal(id, dadosAtualizacao) {
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
-    const index = previsoes.findIndex(item => String(item.id) === String(id));
-
-    if (index === -1) return false;
-
-    previsoes[index] = {
-        ...previsoes[index],
-        ...dadosAtualizacao
-    };
-
-    localStorage.setItem('previsoesChegada', JSON.stringify(previsoes));
-    return true;
-}
-
 function obterPendentesComPrevisao(previsoes) {
-    const historico = JSON.parse(localStorage.getItem('historico')) || [];
+    const historico = window.DB?.obter('historico') || [];
     const containersNoHistorico = new Set(
         historico
             .map(item => (item?.container || '').toString().trim().toUpperCase())
@@ -118,7 +102,7 @@ function filtrarContainerMaisDemorado(pendentes) {
 
 // ================= CARREGAR DASHBOARD OPERADOR =================
 function carregarDashboardOperador() {
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     let atualizarIds = false;
 
     previsoes.forEach(item => {
@@ -127,10 +111,6 @@ function carregarDashboardOperador() {
             atualizarIds = true;
         }
     });
-
-    if (atualizarIds) {
-        localStorage.setItem('previsoesChegada', JSON.stringify(previsoes));
-    }
 
     const hojeStr = new Date().toISOString().split('T')[0];
 
@@ -235,9 +215,6 @@ function exibirContainersPendentes(dados) {
                 </div>
             </div>
             <div class="container-card-footer">
-                <button class="btn-card-action" onclick="abrirModalEtiqueta(${index})" style="background: #00469B;">
-                    <i class="fas fa-print"></i> Imprimir Etiqueta
-                </button>
                 <button type="button" class="btn-card-action btn-registrar" data-id="${item.id}">
                     <i class="fas fa-truck-loading"></i> Registrar Chegada
                 </button>
@@ -248,160 +225,11 @@ function exibirContainersPendentes(dados) {
     });
 }
 
-// ================= ABRIR MODAL ETIQUETA =================
-function abrirModalEtiqueta(index) {
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
-    const pendentes = obterPendentesComPrevisao(previsoes);
-    
-    // Armazenar o OBJETO COMPLETO da previsão, não apenas o índice
-    const previsao = pendentes[index];
-    if (!previsao) return;
-    
-    previsaoParaEtiqueta = {
-        sj: previsao.sj,
-        conteudo: previsao.conteudo,
-        container: previsao.container,
-        transportadora: previsao.transportadora,
-        dataPrevisao: previsao.dataPrevisao,
-        status: previsao.status
-    };
-    
-    document.getElementById('modalEtiquetaSJ').textContent = previsao.sj;
-    document.getElementById('modalEtiquetaConteudo').textContent = previsao.conteudo || '-';
-    document.getElementById('quantidadeEtiquetas').value = 1;
-    
-    const mensagemErro = document.getElementById('mensagemErroEtiqueta');
-    if (mensagemErro) {
-        mensagemErro.textContent = '';
-        mensagemErro.classList.remove('show');
-    }
-    
-    document.getElementById('modalImprimirEtiqueta').style.display = 'flex';
-}
-
-// ================= FECHAR MODAL ETIQUETA =================
-function fecharModalEtiqueta() {
-    document.getElementById('modalImprimirEtiqueta').style.display = 'none';
-    previsaoParaEtiqueta = null;
-}
-
-// ================= CONFIRMAR IMPRESSAO ETIQUETA =================
-function confirmarImpressaoEtiqueta() {
-    // Validar que temos um objeto de previsão armazenado (não apenas um índice)
-    if (!previsaoParaEtiqueta || typeof previsaoParaEtiqueta !== 'object') return;
-    
-    const quantidade = parseInt(document.getElementById('quantidadeEtiquetas').value);
-    const mensagemErro = document.getElementById('mensagemErroEtiqueta');
-    
-    if (!quantidade || quantidade < 1) {
-        mensagemErro.textContent = 'Quantidade deve ser maior que zero!';
-        mensagemErro.classList.add('show');
-        return;
-    }
-    
-    const etiquetas = JSON.parse(localStorage.getItem('etiquetasImpressas')) || [];
-    const agora = new Date();
-    
-    // Usar o objeto de previsão armazenado (dados garantidos do item clicado)
-    const previsao = previsaoParaEtiqueta;
-    
-    const etiqueta = {
-        sj: previsao.sj,
-        conteudo: previsao.conteudo,
-        container: previsao.container,
-        transportadora: previsao.transportadora,
-        dataPrevisao: previsao.dataPrevisao,
-        quantidade: quantidade,
-        dataImpressao: agora.toISOString(),
-        usuario: localStorage.getItem('usuarioLogado') || 'OPERADOR',
-        status: 'IMPRESSO'
-    };
-    
-    etiquetas.push(etiqueta);
-    localStorage.setItem('etiquetasImpressas', JSON.stringify(etiquetas));
-    
-    imprimirEtiqueta(previsao, quantidade);
-    
-    fecharModalEtiqueta();
-    carregarDashboardOperador();
-}
-
-// ================= IMPRIMIR ETIQUETA =================
-function imprimirEtiqueta(previsao, quantidade) {
-    const printWindow = window.open('', '_blank');
-    
-    let etiquetasHTML = '';
-    for (let i = 0; i < quantidade; i++) {
-        etiquetasHTML += `
-            <div class="etiqueta">
-                <div class="etiqueta-header">
-                    <h1>XCMG</h1>
-                    <p>Logística</p>
-                </div>
-                <div class="etiqueta-body">
-                    <div class="etiqueta-field">
-                        <span class="label">SJ:</span>
-                        <span class="value">${previsao.sj}</span>
-                    </div>
-                    <div class="etiqueta-field">
-                        <span class="label">CONTEÚDO:</span>
-                        <span class="value">${previsao.conteudo || '-'}</span>
-                    </div>
-                </div>
-                <div class="etiqueta-footer">
-                    <p>${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
-                </div>
-            </div>
-        `;
-    }
-    
-    printWindow.document.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <title>Impressão de Etiquetas</title>
-            <style>
-                @page { margin: 10mm; }
-                body { font-family: Arial, sans-serif; margin: 0; padding: 20px; }
-                .etiqueta { 
-                    border: 3px solid #00469B; 
-                    padding: 20px; 
-                    margin-bottom: 20px; 
-                    page-break-after: always;
-                    width: 100mm;
-                    height: 60mm;
-                    display: flex;
-                    flex-direction: column;
-                    justify-content: space-between;
-                }
-                .etiqueta:last-child { page-break-after: auto; }
-                .etiqueta-header { text-align: center; border-bottom: 2px solid #00469B; padding-bottom: 10px; }
-                .etiqueta-header h1 { margin: 0; color: #00469B; font-size: 32px; }
-                .etiqueta-header p { margin: 5px 0 0 0; color: #00336F; font-size: 14px; }
-                .etiqueta-body { flex: 1; padding: 15px 0; }
-                .etiqueta-field { margin: 10px 0; }
-                .etiqueta-field .label { font-weight: bold; color: #00469B; font-size: 14px; }
-                .etiqueta-field .value { font-size: 18px; font-weight: bold; display: block; margin-top: 5px; }
-                .etiqueta-footer { text-align: center; border-top: 2px solid #00469B; padding-top: 10px; font-size: 12px; color: #666; }
-            </style>
-        </head>
-        <body>
-            ${etiquetasHTML}
-        </body>
-        </html>
-    `);
-    
-    printWindow.document.close();
-    setTimeout(() => {
-        printWindow.print();
-    }, 250);
-}
-
 // ================= ABRIR MODAL CHEGADA =================
 function abrirModalRegistro(id) {
     if (!id) return;
 
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     const previsao = previsoes.find(item => String(item.id) === String(id));
     if (!previsao) return;
 
@@ -492,7 +320,7 @@ async function confirmarChegada() {
         return;
     }
 
-    const previsoes = JSON.parse(localStorage.getItem('previsoesChegada')) || [];
+    const previsoes = window.DB?.obter('previsoesChegada') || [];
     const itemIndex = previsoes.findIndex(item => String(item.id) === String(selectedId));
     const item = itemIndex >= 0 ? previsoes[itemIndex] : null;
     if (!item) return;
@@ -521,15 +349,6 @@ async function confirmarChegada() {
         });
 
         fecharModalChegada();
-
-        atualizarPrevisaoLocal(selectedId, {
-            status: 'CHEGOU',
-            dataChegada: agora.toISOString().split('T')[0],
-            horaChegada: horaInicio,
-            doca,
-            responsavel,
-            usuarioRegistro: (localStorage.getItem('usuarioLogado') || 'OPERADOR').toUpperCase()
-        });
 
         // Recarregar dados para garantir sincronia com banco/histórico
         if (window.DB && window.DB.init) {
