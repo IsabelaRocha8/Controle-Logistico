@@ -357,9 +357,10 @@
                 }, 2000);
             } catch (err) {
                 console.error(err);
-                msgErro.textContent = err.message || 'Erro ao salvar usuário.';
+                const erro = err?.message || String(err);
+                msgErro.textContent = erro;
                 msgErro.classList.add('show');
-                alert(err.message || 'Erro ao salvar usuário.');
+                alert('Erro ao salvar: ' + erro);
             }
         }
 
@@ -427,7 +428,8 @@
 
                 document.getElementById('formAlterarSenha').reset();
             } catch (err) {
-                alert(err.message || 'Erro ao alterar senha.');
+                const erro = err?.message || String(err);
+                alert('Erro ao alterar senha: ' + erro);
             }
         }
 
