@@ -3,6 +3,16 @@ const { sql, garantirTabelas } = require("../../lib/db");
 const { getCurrentUser } = require("../../lib/auth");
 const { encryptPassword, decryptPassword } = require("../../lib/passwordVault");
 
+const VALID_ROLES = [
+  "ADMIN",
+  "SUPERVISOR",
+  "OPERADOR 2",
+  "OPERADOR",
+  "IMPORTACAO",
+  "CADASTRO_NIL",
+  "VISUALIZADOR",
+];
+
 async function handleSessions(req, res, me, meRole) {
   if (!me) {
     return res.status(401).json({ error: "Sessão inválida ou encerrada." });
@@ -148,8 +158,7 @@ module.exports = async (req, res) => {
         .json({ error: "Campos obrigatórios: username, password, role." });
     }
 
-    const validRoles = ["ADMIN", "SUPERVISOR", "OPERADOR 2", "OPERADOR", "IMPORTACAO", "CADASTRO_NIL", "VISUALIZADOR"];
-    if (!validRoles.includes(normalizedRole)) {
+    if (!VALID_ROLES.includes(normalizedRole)) {
       return res.status(400).json({ error: "Role inválida." });
     }
 
