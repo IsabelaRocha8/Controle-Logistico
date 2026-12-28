@@ -69,37 +69,6 @@ function obterPendentesComPrevisao(previsoes) {
         });
 }
 
-// ================= FILTRAR CONTAINER MAIS DEMORADO =================
-function filtrarContainerMaisDemorado(pendentes) {
-    if (pendentes.length === 0) return pendentes;
-    
-    // Encontrar o container mais atrasado (com a data de previsão mais antiga)
-    let maisDemorado = null;
-    let maiorAtraso = -Infinity;
-    let indiceMaisDemorado = -1;
-    
-    pendentes.forEach((item, index) => {
-        const dataPrevisao = item?.dataPrevisao ? new Date(item.dataPrevisao) : new Date();
-        const hoje = new Date();
-        hoje.setHours(0, 0, 0, 0);
-        
-        const diasAtraso = Math.floor((hoje - dataPrevisao) / (1000 * 60 * 60 * 24));
-        
-        if (diasAtraso > maiorAtraso) {
-            maiorAtraso = diasAtraso;
-            maisDemorado = item;
-            indiceMaisDemorado = index;
-        }
-    });
-    
-    // Remover o container mais demorado da lista
-    if (indiceMaisDemorado !== -1) {
-        return pendentes.filter((_, index) => index !== indiceMaisDemorado);
-    }
-    
-    return pendentes;
-}
-
 // ================= CARREGAR DASHBOARD OPERADOR =================
 function carregarDashboardOperador() {
     const previsoes = window.DB?.obter('previsoesChegada') || [];
@@ -115,7 +84,6 @@ function carregarDashboardOperador() {
     const hojeStr = new Date().toISOString().split('T')[0];
 
     // Calcular KPIs
-    let atrasados = 0;
     let cadastradosHoje = 0;
     let previstos = 0;
 
@@ -128,21 +96,12 @@ function carregarDashboardOperador() {
 
     const pendentes = obterPendentesComPrevisao(previsoes);
 
-    pendentes.forEach(item => {
-        previstos++;
-        const classificacao = classificarPrevisao(item.dataPrevisao);
-        if (classificacao === 'ATRASADO') {
-            atrasados++;
-        }
-    });
+    previstos = pendentes.length;
 
-    document.getElementById('totalAtrasados').textContent = atrasados;
     document.getElementById('totalChegados').textContent = cadastradosHoje;
     document.getElementById('totalPrevistos').textContent = previstos;
     
-    // Exibir containers pendentes com previsão de chegada cadastrada (excluindo o mais demorado)
-    const pendentesSemMaisDemorado = filtrarContainerMaisDemorado(pendentes);
-    exibirContainersPendentes(pendentesSemMaisDemorado);
+    exibirContainersPendentes(pendentes);
 }
 
 // ================= EXIBIR CONTAINERS PENDENTES =================
@@ -156,10 +115,7 @@ function exibirContainersPendentes(dados) {
     
     container.innerHTML = '';
     
-    dados.forEach((item, index) => {
-        const classificacao = classificarPrevisao(item.dataPrevisao);
-        const badgeClass = classificacao === 'ATRASADO' ? 'badge-atrasado' : 
-                          classificacao === 'EM DIA' ? 'badge-em-dia' : 'badge-adiantado';
+    dados.forEach(item => {
         const status = (item.status || 'PENDENTE').toString().toUpperCase();
         const statusBadgeClass = status === 'CHEGOU' ? 'badge-chegou' : 'badge-previsto';
         
@@ -174,7 +130,6 @@ function exibirContainersPendentes(dados) {
             <div class="container-card-header">
                 <div class="container-card-badges">
                     <span class="badge ${statusBadgeClass}">${status}</span>
-                    <span class="badge ${badgeClass}">${classificacao}</span>
                 </div>
             </div>
             <div class="container-card-body">
