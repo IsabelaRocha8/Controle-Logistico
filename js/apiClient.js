@@ -104,7 +104,7 @@ const apiClient = {
     });
   },
   heartbeatSession(token, payload) {
-    return apiRequest("/sessoes-ativas", {
+    return apiRequest("/users?action=sessoes", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -114,14 +114,14 @@ const apiClient = {
     });
   },
   listActiveSessions(token) {
-    return apiRequest("/sessoes-ativas", {
+    return apiRequest("/users?action=sessoes", {
       headers: {
         Authorization: `Bearer ${token}`,
       },
     });
   },
   removeActiveSession(token, deviceId) {
-    return apiRequest(`/sessoes-ativas?device_id=${encodeURIComponent(deviceId)}`, {
+    return apiRequest(`/users?action=sessoes&device_id=${encodeURIComponent(deviceId)}`, {
       method: "DELETE",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -129,7 +129,7 @@ const apiClient = {
     });
   },
   disconnectSession(token, deviceId) {
-    return apiRequest(`/sessoes-ativas?device_id=${encodeURIComponent(deviceId)}&disconnect=true`, {
+    return apiRequest(`/users?action=sessoes&device_id=${encodeURIComponent(deviceId)}&disconnect=true`, {
       method: "DELETE",
       headers: {
         Authorization: `Bearer ${token}`,
