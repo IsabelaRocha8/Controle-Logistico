@@ -10,7 +10,15 @@ function gerarIdUnico() {
     return crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).substring(2, 10));
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', async function() {
+    if (window.DB?.init) {
+        try {
+            await window.DB.init();
+        } catch (err) {
+            console.error('Erro ao carregar dados de previsão:', err);
+        }
+    }
+
     const form = document.getElementById('formPrevisao');
     if (form) {
         form.addEventListener('submit', function(e) {
@@ -56,7 +64,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // ================= REGRAS DE MODAL (AÉREO / MARÍTIMO) =================
 function configurarCampoModal() {
-    const perfil = String(localStorage.getItem('perfilUsuario') || '').trim().toUpperCase();
+    const perfil = obterPerfilPrevisao();
     const selectModal = document.getElementById('modalPrevisao');
     const inputContainer = document.getElementById('containerPrevisao');
     const hintContainer = document.getElementById('hintContainer');
@@ -65,7 +73,7 @@ function configurarCampoModal() {
     const labelConteudo = document.querySelector('label[for="conteudoPrevisao"]');
     const labelTransp = document.querySelector('label[for="transportadoraPrevisao"]');
 
-    if (perfil !== 'ADMIN' && perfil !== 'IMPORTACAO' && perfil !== 'OPERADOR 2') {
+    if (!perfilPodeGerenciarPrevisoes(perfil)) {
         return;
     }
 
@@ -272,9 +280,17 @@ function obterPrevisoesPendentes(previsoes) {
 }
 
 function verificarPermissoesCadastro() {
-    const perfil = String(localStorage.getItem('perfilUsuario') || '').trim().toUpperCase();
+    const perfil = obterPerfilPrevisao();
     const form = document.getElementById('formPrevisao');
-    if (form) form.style.display = (perfil === 'ADMIN' || perfil === 'IMPORTACAO' || perfil === 'OPERADOR 2') ? 'block' : 'none';
+    if (form) form.style.display = perfilPodeGerenciarPrevisoes(perfil) ? 'block' : 'none';
+}
+
+function obterPerfilPrevisao() {
+    return String(localStorage.getItem('perfilUsuario') || '').trim().toUpperCase();
+}
+
+function perfilPodeGerenciarPrevisoes(perfil) {
+    return ['ADMIN', 'OPERADOR', 'OPERADOR 2', 'IMPORTACAO'].includes(perfil);
 }
 
 // ================= REGISTRAR CHEGADA =================

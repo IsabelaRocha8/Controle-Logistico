@@ -191,7 +191,7 @@ function obterPerfilUsuario() {
 function verificarPerfil(paginaAtual) {
     const perfil = obterPerfilUsuario();
 
-    const paginasOperador = ['dashboard-operador.html', 'cadastro.html', 'cadastro-aereo.html'];
+    const paginasOperador = ['dashboard-operador.html', 'cadastro.html', 'cadastro-aereo.html', 'previsao.html'];
     const paginasImportacao = ['previsao.html', 'historico.html'];
     const paginasCadastroNil = ['cadastro.html', 'cadastro-aereo.html', 'historico.html', 'nil.html', 'historicoNIL.html'];
     const paginasAdmin = ['index.html', 'cadastro.html', 'cadastro-aereo.html', 'historico.html', 'nil.html', 'previsao.html', 'historicoNIL.html', 'admin-usuarios.html'];
@@ -263,6 +263,10 @@ function renderizarMenuLateral() {
             <a href="cadastro.html" class="menu-link ${paginaAtual === 'cadastro.html' ? 'active' : ''}">
                 <i class="fas fa-ship"></i>
                 <span>Cadastro Marítimo</span>
+            </a>
+            <a href="previsao.html" class="menu-link ${paginaAtual === 'previsao.html' ? 'active' : ''}">
+                <i class="fas fa-calendar-alt"></i>
+                <span>Previsão de Chegada</span>
             </a>
         `;
     } else if (perfil === 'IMPORTACAO') {
