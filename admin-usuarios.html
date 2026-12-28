@@ -201,8 +201,16 @@
                 return;
             }
             await carregarUsuarios();
-            await carregarSessoesAtivas();
-            window.sessoesRefreshInterval = window.setInterval(carregarSessoesAtivas, 30000);
+            try {
+                await carregarSessoesAtivas();
+                window.sessoesRefreshInterval = window.setInterval(() => {
+                    carregarSessoesAtivas().catch((err) => {
+                        console.error('Erro ao atualizar sessões ativas:', err);
+                    });
+                }, 30000);
+            } catch (err) {
+                console.error('Erro ao iniciar monitor de sessões:', err);
+            }
 
             const formSenha = document.getElementById('formAlterarSenha');
             formSenha.addEventListener('submit', async function (e) {
@@ -228,55 +236,6 @@
                 if (!usuarios.length) {
                     tbody.innerHTML = '<tr><td colspan="8" class="no-data">Nenhum usuário cadastrado</td></tr>';
                     return;
-                }
-
-                async function carregarSessoesAtivas() {
-                    const tbody = document.getElementById('tabelaSessoesAtivas');
-                    const total = document.getElementById('totalSessoesAtivas');
-
-                    try {
-                        const result = await apiClient.listActiveSessions(Auth.obterToken());
-                        total.textContent = String(result.total || 0);
-
-                        if (!result.sessions?.length) {
-                            tbody.innerHTML = '<tr><td colspan="5" class="no-data">Nenhum computador ativo</td></tr>';
-                            return;
-                        }
-
-                        tbody.innerHTML = '';
-                        result.sessions.forEach(session => {
-                            const tr = document.createElement('tr');
-                            tr.innerHTML = `
-                                <td>${session.usuario_nome}</td>
-                                <td>${session.perfil}</td>
-                                <td>${session.pagina_atual}</td>
-                                <td>${new Date(session.ultimo_acesso).toLocaleString('pt-BR')}</td>
-                                <td>
-                                    <button class="btn btn-sm" style="background:#dc3545;color:#fff;padding:6px 10px;"
-                                        onclick="desconectarComputador('${session.device_id}')">
-                                        Desconectar
-                                    </button>
-                                </td>
-                            `;
-                            tbody.appendChild(tr);
-                        });
-                    } catch (err) {
-                        console.error('Erro ao carregar sessões ativas:', err);
-                        total.textContent = '0';
-                        tbody.innerHTML = '<tr><td colspan="5" class="no-data">Erro ao carregar sessões</td></tr>';
-                    }
-                }
-
-                async function desconectarComputador(deviceId) {
-                    if (!confirm('Deseja desconectar este computador?')) return;
-
-                    try {
-                        await apiClient.disconnectSession(Auth.obterToken(), deviceId);
-                        await carregarSessoesAtivas();
-                    } catch (err) {
-                        console.error('Erro ao desconectar computador:', err);
-                        alert(err.message || 'Erro ao desconectar computador.');
-                    }
                 }
 
                 tbody.innerHTML = '';
@@ -315,6 +274,55 @@
             }
         }
 
+        async function carregarSessoesAtivas() {
+            const tbody = document.getElementById('tabelaSessoesAtivas');
+            const total = document.getElementById('totalSessoesAtivas');
+
+            try {
+                const result = await apiClient.listActiveSessions(Auth.obterToken());
+                total.textContent = String(result.total || 0);
+
+                if (!result.sessions?.length) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="no-data">Nenhum computador ativo</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = '';
+                result.sessions.forEach(session => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>${session.usuario_nome}</td>
+                        <td>${session.perfil}</td>
+                        <td>${session.pagina_atual}</td>
+                        <td>${new Date(session.ultimo_acesso).toLocaleString('pt-BR')}</td>
+                        <td>
+                            <button class="btn btn-sm" style="background:#dc3545;color:#fff;padding:6px 10px;"
+                                onclick="desconectarComputador('${session.device_id}')">
+                                Desconectar
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            } catch (err) {
+                console.error('Erro ao carregar sessões ativas:', err);
+                total.textContent = '0';
+                tbody.innerHTML = '<tr><td colspan="5" class="no-data">Erro ao carregar sessões</td></tr>';
+            }
+        }
+
+        async function desconectarComputador(deviceId) {
+            if (!confirm('Deseja desconectar este computador?')) return;
+
+            try {
+                await apiClient.disconnectSession(Auth.obterToken(), deviceId);
+                await carregarSessoesAtivas();
+            } catch (err) {
+                console.error('Erro ao desconectar computador:', err);
+                alert(err.message || 'Erro ao desconectar computador.');
+            }
+        }
+
         async function salvarUsuario() {
             const username = document.getElementById('usernameUsuario').value.trim();
             const senha = document.getElementById('senhaUsuario').value;
@@ -332,6 +340,12 @@
             if (!username || !senha || !confirmarSenha || !role) {
                 msgErro.textContent = 'Preencha todos os campos obrigatórios.';
                 msgErro.classList.add('show');
+                return;
+            }
+            if (senha !== confirmarSenha) {
+                msgErro.textContent = 'As senhas não conferem.';
+                msgErro.classList.add('show');
+                alert('Erro ao salvar: As senhas não conferem.');
                 return;
             }
             try {
